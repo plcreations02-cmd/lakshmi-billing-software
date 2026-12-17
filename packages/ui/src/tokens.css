@@ -1,0 +1,17 @@
+:root {
+  --pl-canvas: #F8FAFC;
+  --pl-canvas-muted: #F1F5F9;
+  --pl-sidebar: #121212;
+  --pl-sidebar-elevated: #171717;
+  --pl-sidebar-text: #FFFFFF;
+  --pl-sidebar-muted: #A1A1AA;
+  --pl-brand: #F97316;
+  --pl-brand-vivid: #FF6A00;
+  --pl-card: #FFFFFF;
+  --pl-border: #E5E7EB;
+  --pl-status-green: #16A34A;
+  --pl-status-blue: #2563EB;
+  --pl-status-amber: #D97706;
+  --pl-status-purple: #7C3AED;
+  --pl-status-red: #DC2626;
+}

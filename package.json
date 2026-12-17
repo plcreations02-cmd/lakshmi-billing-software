@@ -1,0 +1,17 @@
+{
+  "name": "pl-creations-billing",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.10.1",
+  "scripts": {
+    "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm -r --if-present build",
+    "db:validate": "pnpm --filter @pl/api prisma:validate",
+    "test:e2e": "pnpm --filter @pl/web test:e2e"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  }
+}

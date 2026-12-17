@@ -1,0 +1,181 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Business {
+  id        String   @id @default(cuid())
+  name      String
+  legalName String
+  gstin     String?
+  stateCode String?
+  currency  String   @default("INR")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branches          Branch[]
+  warehouses        Warehouse[]
+  roles             Role[]
+  users             User[]
+  auditLogs         AuditLog[]
+  documentSequences DocumentSequence[]
+  featureFlags      FeatureFlag[]
+  syncOutbox        SyncOutbox[]
+  idempotencyKeys   IdempotencyKey[]
+}
+
+model Branch {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  code       String
+  name       String
+  isDefault  Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  warehouses        Warehouse[]
+  documentSequences DocumentSequence[]
+
+  @@unique([businessId, code])
+  @@index([businessId])
+}
+
+model Warehouse {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId   String
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  code       String
+  name       String
+  isDefault  Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([businessId, code])
+  @@index([businessId])
+  @@index([branchId])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
+  permissions Json
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users User[]
+
+  @@unique([businessId, name])
+  @@index([businessId])
+}
+
+model User {
+  id               String   @id @default(cuid())
+  businessId       String
+  business         Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  roleId           String
+  role             Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  email            String   @unique
+  passwordHash     String
+  fullName         String
+  isActive         Boolean  @default(true)
+  refreshTokenHash String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  auditLogs AuditLog[]
+
+  @@index([businessId])
+  @@index([roleId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  actorUserId String?
+  actorUser   User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String
+  payload     Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId])
+}
+
+model DocumentSequence {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId   String?
+  branch     Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  docType    String
+  prefix     String
+  nextNumber Int      @default(1)
+  fiscalYear String
+  updatedAt  DateTime @updatedAt
+
+  @@unique([businessId, docType, fiscalYear])
+  @@index([businessId])
+  @@index([branchId])
+}
+
+model FeatureFlag {
+  id         String    @id @default(cuid())
+  businessId String?
+  business   Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  key        String
+  enabled    Boolean   @default(false)
+  metadata   Json?
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([businessId, key])
+  @@index([key])
+}
+
+model SyncOutbox {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  topic       String
+  payload     Json
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  lastError   String?
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([businessId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model IdempotencyKey {
+  id             String   @id @default(cuid())
+  businessId     String
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  key            String
+  requestHash    String
+  responseStatus Int?
+  responseBody   Json?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([businessId, key])
+  @@index([expiresAt])
+}

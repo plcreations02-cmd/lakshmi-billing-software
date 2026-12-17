@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@import "@pl/ui/tokens.css";
+@source "../../../../packages/ui/src";
+
+@theme inline {
+  --font-sans: var(--font-inter), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    background-color: var(--pl-canvas);
+    color: #0f172a;
+    font-family: var(--font-sans);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
