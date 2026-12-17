@@ -4,6 +4,10 @@
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
-  }
+    "^.+\\.ts$": "ts-jest",
+    "^.+\\.js$": "<rootDir>/esm-cjs-transformer.cjs"
+  },
+  "transformIgnorePatterns": [
+    "node_modules/(?!(\\.pnpm/.*@nestjs\\+(swagger|mapped-types)|@nestjs/(swagger|mapped-types)))"
+  ]
 }
