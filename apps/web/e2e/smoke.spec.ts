@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test('home page renders Prompt 1 shell with zero console or page errors', async ({ page }) => {
+test('dashboard renders Lakshmi Billing Suite with zero console or page errors and no horizontal overflow', async ({
+  page,
+}) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 
@@ -18,8 +20,21 @@ test('home page renders Prompt 1 shell with zero console or page errors', async 
   expect(response).not.toBeNull();
   expect(response?.status()).toBe(200);
 
-  await expect(page.getByText('PL CREATIONS').first()).toBeVisible();
-  await expect(page.getByText(/Prompt 1/i).first()).toBeVisible();
+  await expect(page.getByText('LAKSHMI').first()).toBeVisible();
+  await expect(page.getByText('Billing & Business Suite').first()).toBeVisible();
+  await expect(page.getByText('Lakshmi Traders').first()).toBeVisible();
+  await expect(page.getByText('Main Branch').first()).toBeVisible();
+
+  const desktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(desktopOverflow).toBe(false);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(mobileOverflow).toBe(false);
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

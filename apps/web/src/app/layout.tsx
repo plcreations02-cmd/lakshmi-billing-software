@@ -16,8 +16,9 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'PL Creations® — Billing & Business Suite',
-  description: 'GST billing, inventory, accounting, and business management suite.',
+  title: 'Lakshmi Billing Suite — Billing & Business Suite',
+  description:
+    'GST billing, inventory, accounting, and business management suite for Lakshmi Billing Suite.',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
