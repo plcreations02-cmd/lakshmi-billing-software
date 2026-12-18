@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AuditLog,
@@ -17,6 +18,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import {
   ComputedExpenseSummary,
   computeExpenseSummary,
@@ -236,7 +238,10 @@ const BRANCH_SELECT = {
 
 @Injectable()
 export class ExpensesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly accountingService?: AccountingService,
+  ) {}
 
   private async verifyBranchOwnership(
     businessId: string,
@@ -491,6 +496,22 @@ export class ExpensesService {
           branch: { select: BRANCH_SELECT },
         },
       });
+
+      if (this.accountingService) {
+        await this.accountingService.postExpenseInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          expenseId: createdExpense.id,
+          referenceNumber,
+          category: input.category,
+          title: input.title,
+          amount,
+          paymentMode: input.paymentMode,
+          isPettyCash: input.isPettyCash,
+          entryDate: incurredAt,
+          actorUserId,
+        });
+      }
 
       const createdAuditLog = await tx.auditLog.create({
         data: {
@@ -783,6 +804,17 @@ export class ExpensesService {
           branch: { select: BRANCH_SELECT },
         },
       });
+
+      if (this.accountingService) {
+        await this.accountingService.reverseExpenseInTx(tx, {
+          businessId,
+          expenseId: existing.id,
+          referenceNumber: existing.referenceNumber ?? undefined,
+          actorUserId,
+          reason: input.reason,
+          reversalDate: cancelledAt,
+        });
+      }
 
       const reversalPayment = await tx.paymentTransaction.create({
         data: {

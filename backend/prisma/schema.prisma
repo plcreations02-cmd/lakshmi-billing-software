@@ -53,6 +53,9 @@ model Business {
   discountRules      DiscountRule[]
   loyaltySetting     LoyaltySetting?
   loyaltyTransactions LoyaltyTransaction[]
+  accounts           Account[]
+  journalEntries     JournalEntry[]
+  journalEntryLines  JournalEntryLine[]
 }
 
 model Branch {
@@ -78,6 +81,7 @@ model Branch {
   inventoryMovements InventoryMovement[]
   purchaseReturns   PurchaseReturn[]
   loyaltyTransactions LoyaltyTransaction[]
+  journalEntries    JournalEntry[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -158,6 +162,9 @@ model User {
   createdDiscountRules     DiscountRule[] @relation("DiscountRuleCreatedBy")
   updatedLoyaltySettings   LoyaltySetting[] @relation("LoyaltySettingUpdatedBy")
   createdLoyaltyTransactions LoyaltyTransaction[] @relation("LoyaltyTransactionCreatedBy")
+  createdJournalEntries    JournalEntry[] @relation("JournalCreatedBy")
+  approvedJournalEntries   JournalEntry[] @relation("JournalApprovedBy")
+  postedJournalEntries     JournalEntry[] @relation("JournalPostedBy")
 
   @@index([businessId])
   @@index([roleId])
@@ -1139,4 +1146,127 @@ model LoyaltyTransaction {
   @@index([businessId, partyId, createdAt])
   @@index([salesInvoiceId])
   @@index([salesReturnId])
+}
+
+enum AccountCategory {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+enum JournalSourceType {
+  MANUAL
+  OPENING_BALANCE
+  SALES_INVOICE
+  SALES_INVOICE_CANCEL
+  PURCHASE_BILL
+  PURCHASE_BILL_CANCEL
+  PAYMENT_RECEIPT
+  PAYMENT_PAYOUT
+  PAYMENT_CANCEL
+  EXPENSE
+  EXPENSE_CANCEL
+  SALES_RETURN
+  SALES_RETURN_CANCEL
+  PURCHASE_RETURN
+  PURCHASE_RETURN_CANCEL
+  JOURNAL_REVERSAL
+}
+
+model Account {
+  id                 String          @id @default(cuid())
+  businessId         String
+  business           Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  code               String
+  name               String
+  category           AccountCategory
+  subType            String?
+  systemCode         String?
+  normalBalance      NormalBalance
+  parentId           String?
+  parent             Account?        @relation("AccountHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children           Account[]       @relation("AccountHierarchy")
+  isSystem           Boolean         @default(false)
+  isActive           Boolean         @default(true)
+  openingBalance     Decimal         @default(0) @db.Decimal(14, 2)
+  openingBalanceType NormalBalance?
+  description        String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  journalLines JournalEntryLine[]
+
+  @@unique([businessId, code])
+  @@unique([businessId, systemCode])
+  @@index([businessId, category])
+  @@index([businessId, isActive])
+  @@index([parentId])
+}
+
+model JournalEntry {
+  id               String            @id @default(cuid())
+  businessId       String
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId         String?
+  branch           Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  journalNumber    String
+  entryDate        DateTime
+  postedAt         DateTime?
+  status           JournalStatus     @default(DRAFT)
+  sourceType       JournalSourceType @default(MANUAL)
+  sourceId         String?
+  sourceReference  String?
+  description      String
+  totalDebit       Decimal           @default(0) @db.Decimal(14, 2)
+  totalCredit      Decimal           @default(0) @db.Decimal(14, 2)
+  reversedEntryId  String?           @unique
+  reversedEntry    JournalEntry?     @relation("JournalReversal", fields: [reversedEntryId], references: [id], onDelete: Restrict)
+  reversalOf       JournalEntry?     @relation("JournalReversal")
+  reversalReason   String?
+  createdByUserId  String?
+  createdByUser    User?             @relation("JournalCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  approvedByUserId String?
+  approvedByUser   User?             @relation("JournalApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  postedByUserId   String?
+  postedByUser     User?             @relation("JournalPostedBy", fields: [postedByUserId], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  lines JournalEntryLine[]
+
+  @@unique([businessId, journalNumber])
+  @@unique([businessId, sourceType, sourceId])
+  @@index([businessId, entryDate])
+  @@index([businessId, status])
+  @@index([branchId])
+}
+
+model JournalEntryLine {
+  id             String       @id @default(cuid())
+  businessId     String
+  business       Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  journalEntryId String
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  accountId      String
+  account        Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lineNumber     Int
+  description    String?
+  debit          Decimal      @default(0) @db.Decimal(14, 2)
+  credit         Decimal      @default(0) @db.Decimal(14, 2)
+
+  @@index([businessId, accountId])
+  @@index([journalEntryId])
 }

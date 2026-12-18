@@ -15,6 +15,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import { LoyaltyService } from '../pricing-discounts-loyalty/loyalty.service';
 import {
   computeDocumentStatusAfterPayment,
@@ -436,6 +437,7 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly loyaltyService?: LoyaltyService,
+    @Optional() private readonly accountingService?: AccountingService,
   ) {}
 
   private async verifyBranchOwnership(
@@ -666,6 +668,21 @@ export class PaymentsService {
           createdByUserId: actorUserId,
         },
       });
+
+      if (this.accountingService) {
+        await this.accountingService.postPaymentInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          paymentId: createdPayment.id,
+          referenceNumber,
+          direction: 'IN',
+          mode: input.mode,
+          amount: summary.paymentAmount,
+          entryDate: paidAt,
+          actorUserId,
+          partyName: party.name,
+        });
+      }
 
       if (summary.normalizedAllocations.length > 0) {
         await tx.paymentAllocation.createMany({
@@ -965,6 +982,21 @@ export class PaymentsService {
           createdByUserId: actorUserId,
         },
       });
+
+      if (this.accountingService) {
+        await this.accountingService.postPaymentInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          paymentId: createdPayment.id,
+          referenceNumber,
+          direction: 'OUT',
+          mode: input.mode,
+          amount: summary.paymentAmount,
+          entryDate: paidAt,
+          actorUserId,
+          partyName: party.name,
+        });
+      }
 
       if (summary.normalizedAllocations.length > 0) {
         await tx.paymentAllocation.createMany({
@@ -1352,6 +1384,17 @@ export class PaymentsService {
         },
         include: PAYMENT_DETAIL_INCLUDE,
       });
+
+      if (this.accountingService) {
+        await this.accountingService.reversePaymentInTx(tx, {
+          businessId,
+          paymentId: existing.id,
+          direction: existing.direction,
+          referenceNumber: existing.referenceNumber,
+          actorUserId,
+          reason: input.reason,
+        });
+      }
 
       await tx.auditLog.create({
         data: {

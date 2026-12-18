@@ -16,6 +16,7 @@ import {
   SalesReturnItem,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import { AuthenticatedUser } from '../identity-access/current-user.decorator';
 import { LoyaltyService } from '../pricing-discounts-loyalty/loyalty.service';
 import {
@@ -554,6 +555,7 @@ export class SalesReturnsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly loyaltyService?: LoyaltyService,
+    @Optional() private readonly accountingService?: AccountingService,
   ) {}
 
   private async verifyBranchOwnership(
@@ -793,6 +795,31 @@ export class SalesReturnsService {
         salesReturnId: existing.id,
         returnTotalAmount: existing.totalAmount,
         actorUserId,
+      });
+    }
+
+    if (this.accountingService) {
+      const restockCostAmount = existing.items.reduce((acc, item) => {
+        if (item.condition === 'SALEABLE') {
+          return acc.add(
+            new Prisma.Decimal(item.costPriceSnapshot ?? 0).mul(item.quantity),
+          );
+        }
+        return acc;
+      }, ZERO);
+
+      await this.accountingService.postSalesReturnInTx(tx, {
+        businessId,
+        branchId: existing.branchId,
+        salesReturnId: existing.id,
+        returnNumber: existing.creditNoteNumber,
+        entryDate: approvedAt,
+        actorUserId,
+        totalAmount: existing.totalAmount,
+        cgstAmount: existing.cgstAmount,
+        sgstAmount: existing.sgstAmount,
+        igstAmount: existing.igstAmount,
+        restockCostAmount,
       });
     }
 
@@ -1452,6 +1479,17 @@ export class SalesReturnsService {
           cancellationReason: input.reason,
         },
       });
+
+      if (this.accountingService && existing.status === 'APPROVED') {
+        await this.accountingService.reverseSalesReturnInTx(tx, {
+          businessId,
+          salesReturnId: existing.id,
+          returnNumber: existing.creditNoteNumber,
+          actorUserId: user.userId,
+          reason: input.reason,
+          reversalDate: cancelledAt,
+        });
+      }
 
       if (this.loyaltyService && existing.status === 'APPROVED') {
         await this.loyaltyService.restorePointsForCancelledReturnInTx(tx, {

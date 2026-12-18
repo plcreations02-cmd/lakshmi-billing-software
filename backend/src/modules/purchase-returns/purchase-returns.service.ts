@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AuditLog,
@@ -16,6 +17,7 @@ import {
   PurchaseReturnItem,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import { AuthenticatedUser } from '../identity-access/current-user.decorator';
 import {
   determineGstType,
@@ -626,7 +628,10 @@ function serializeReturnDetail(
 
 @Injectable()
 export class PurchaseReturnsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly accountingService?: AccountingService,
+  ) {}
 
   private async verifyBranchOwnership(
     businessId: string,
@@ -905,6 +910,21 @@ export class PurchaseReturnsService {
         remainingCreditAmount,
       },
     });
+
+    if (this.accountingService) {
+      await this.accountingService.postPurchaseReturnInTx(tx, {
+        businessId,
+        branchId: existing.branchId,
+        purchaseReturnId: existing.id,
+        returnNumber: existing.debitNoteNumber,
+        entryDate: approvedAt,
+        actorUserId,
+        totalAmount: existing.totalAmount,
+        cgstAmount: existing.cgstAmount,
+        sgstAmount: existing.sgstAmount,
+        igstAmount: existing.igstAmount,
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -1667,6 +1687,17 @@ export class PurchaseReturnsService {
           cancellationReason: input.reason,
         },
       });
+
+      if (this.accountingService && existing.status === 'APPROVED') {
+        await this.accountingService.reversePurchaseReturnInTx(tx, {
+          businessId,
+          purchaseReturnId: existing.id,
+          returnNumber: existing.debitNoteNumber,
+          actorUserId: user.userId,
+          reason: input.reason,
+          reversalDate: cancelledAt,
+        });
+      }
 
       await tx.auditLog.create({
         data: {

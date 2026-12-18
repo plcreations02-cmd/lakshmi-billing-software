@@ -3860,3 +3860,583 @@ export async function getLoyaltyReportsSummary(): Promise<LoyaltyReportsSummary>
     true,
   );
 }
+
+// ---------------------------------------------------------------------------
+// M19: Accounting Ledger, Trial Balance, Profit & Loss & Balance Sheet
+// ---------------------------------------------------------------------------
+
+export type AccountCategory =
+  | 'ASSET'
+  | 'LIABILITY'
+  | 'EQUITY'
+  | 'INCOME'
+  | 'EXPENSE';
+
+export type NormalBalance = 'DEBIT' | 'CREDIT';
+
+export type JournalStatus = 'DRAFT' | 'POSTED' | 'REVERSED';
+
+export type JournalSourceType =
+  | 'MANUAL'
+  | 'OPENING_BALANCE'
+  | 'SALES_INVOICE'
+  | 'SALES_INVOICE_CANCEL'
+  | 'PURCHASE_BILL'
+  | 'PURCHASE_BILL_CANCEL'
+  | 'PAYMENT_RECEIPT'
+  | 'PAYMENT_PAYOUT'
+  | 'PAYMENT_CANCEL'
+  | 'EXPENSE'
+  | 'EXPENSE_CANCEL'
+  | 'SALES_RETURN'
+  | 'SALES_RETURN_CANCEL'
+  | 'PURCHASE_RETURN'
+  | 'PURCHASE_RETURN_CANCEL'
+  | 'JOURNAL_REVERSAL';
+
+export interface AccountingAccount {
+  id: string;
+  businessId?: string;
+  code: string;
+  name: string;
+  category: AccountCategory;
+  subType?: string | null;
+  systemCode?: string | null;
+  normalBalance: NormalBalance;
+  parentId?: string | null;
+  parentName?: string | null;
+  parentCode?: string | null;
+  isSystem: boolean;
+  isActive: boolean;
+  openingBalance?: string;
+  openingBalanceType?: NormalBalance | null;
+  currentBalance?: string;
+  description?: string | null;
+  children?: AccountingAccount[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateAccountingAccountPayload {
+  code: string;
+  name: string;
+  category: AccountCategory;
+  subType?: string;
+  normalBalance?: NormalBalance;
+  parentId?: string | null;
+  description?: string;
+  isActive?: boolean;
+}
+
+export interface UpdateAccountingAccountPayload {
+  code?: string;
+  name?: string;
+  category?: AccountCategory;
+  subType?: string | null;
+  normalBalance?: NormalBalance;
+  parentId?: string | null;
+  description?: string | null;
+  isActive?: boolean;
+}
+
+export interface JournalEntryLineRecord {
+  id: string;
+  journalEntryId?: string;
+  accountId: string;
+  accountCode?: string;
+  accountName?: string;
+  accountCategory?: AccountCategory;
+  account?: {
+    id: string;
+    code: string;
+    name: string;
+    category: AccountCategory;
+  };
+  lineNumber: number;
+  description?: string | null;
+  debit: string;
+  credit: string;
+}
+
+export interface JournalEntryRecord {
+  id: string;
+  businessId?: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  branch?: { id: string; name: string; code?: string } | null;
+  journalNumber: string;
+  entryDate: string;
+  postedAt?: string | null;
+  status: JournalStatus;
+  sourceType: JournalSourceType;
+  sourceId?: string | null;
+  sourceReference?: string | null;
+  description: string;
+  totalDebit: string;
+  totalCredit: string;
+  reversedEntryId?: string | null;
+  reversalReason?: string | null;
+  lines?: JournalEntryLineRecord[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateJournalLinePayload {
+  accountId: string;
+  description?: string;
+  debit: number | string;
+  credit: number | string;
+}
+
+export interface CreateJournalEntryPayload {
+  entryDate: string;
+  branchId?: string;
+  description: string;
+  sourceReference?: string;
+  autoPost?: boolean;
+  lines: CreateJournalLinePayload[];
+}
+
+export interface ReverseJournalEntryPayload {
+  reason?: string;
+  entryDate?: string;
+}
+
+export interface PostOpeningBalancesPayload {
+  entryDate: string;
+  branchId?: string;
+  description?: string;
+  lines: Array<{
+    accountId: string;
+    debit: number | string;
+    credit: number | string;
+    description?: string;
+  }>;
+}
+
+export interface AccountingSummaryResponse {
+  totalAssets: string;
+  totalLiabilities: string;
+  totalEquity: string;
+  netRevenue: string;
+  totalExpenses: string;
+  netProfit: string;
+  trialBalanceBalanced: boolean;
+  trialBalanceDifference?: string;
+  totalAccounts?: number;
+  postedJournalsCount?: number;
+  draftJournalsCount?: number;
+}
+
+export interface GeneralLedgerRow {
+  lineId?: string;
+  journalEntryId: string;
+  journalNumber: string;
+  entryDate: string;
+  sourceType: JournalSourceType;
+  sourceReference?: string | null;
+  description: string;
+  lineDescription?: string | null;
+  debit: string;
+  credit: string;
+  runningBalance: string;
+  runningBalanceType?: NormalBalance;
+}
+
+export interface GeneralLedgerResponse {
+  account: AccountingAccount;
+  fromDate?: string | null;
+  toDate?: string | null;
+  openingBalance: string;
+  openingBalanceType?: NormalBalance;
+  closingBalance: string;
+  closingBalanceType?: NormalBalance;
+  totalDebit: string;
+  totalCredit: string;
+  entries: GeneralLedgerRow[];
+}
+
+export interface TrialBalanceRow {
+  accountId: string;
+  code: string;
+  name: string;
+  category: AccountCategory;
+  normalBalance: NormalBalance;
+  openingDebit: string;
+  openingCredit: string;
+  periodDebit: string;
+  periodCredit: string;
+  closingDebit: string;
+  closingCredit: string;
+}
+
+export interface TrialBalanceResponse {
+  asOfDate: string;
+  fromDate?: string | null;
+  rows: TrialBalanceRow[];
+  totals: {
+    openingDebit: string;
+    openingCredit: string;
+    periodDebit: string;
+    periodCredit: string;
+    closingDebit: string;
+    closingCredit: string;
+  };
+  isBalanced: boolean;
+  difference: string;
+}
+
+export interface StatementLineItem {
+  accountId?: string;
+  code?: string;
+  name: string;
+  amount: string;
+}
+
+export interface ProfitAndLossResponse {
+  fromDate: string;
+  toDate: string;
+  salesRevenue: string;
+  salesReturns: string;
+  netRevenue: string;
+  cogs: string;
+  grossProfit: string;
+  operatingExpenses: string;
+  otherExpenses?: string;
+  totalExpenses: string;
+  netProfit: string;
+  incomeItems?: StatementLineItem[];
+  cogsItems?: StatementLineItem[];
+  expenseItems?: StatementLineItem[];
+}
+
+export interface BalanceSheetResponse {
+  asOfDate: string;
+  assets: StatementLineItem[];
+  totalAssets: string;
+  liabilities: StatementLineItem[];
+  totalLiabilities: string;
+  equity: StatementLineItem[];
+  currentPeriodProfitLoss: string;
+  totalEquity: string;
+  totalLiabilitiesAndEquity: string;
+  isBalanced: boolean;
+  difference: string;
+}
+
+export async function getAccountingSummary(params?: {
+  branchId?: string;
+  fromDate?: string;
+  toDate?: string;
+}): Promise<AccountingSummaryResponse> {
+  const query = new URLSearchParams();
+  if (params?.branchId) query.set('branchId', params.branchId);
+  if (params?.fromDate) query.set('fromDate', params.fromDate);
+  if (params?.toDate) query.set('toDate', params.toDate);
+  const qs = query.toString();
+  const raw = await requestJson<
+    Partial<AccountingSummaryResponse> & {
+      isTrialBalanceBalanced?: boolean;
+      cashAndBankBalance?: string;
+    }
+  >(
+    `/api/accounting/summary${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+  return {
+    totalAssets: raw.totalAssets ?? raw.cashAndBankBalance ?? '0.00',
+    totalLiabilities: raw.totalLiabilities ?? '0.00',
+    totalEquity: raw.totalEquity ?? '0.00',
+    netRevenue: raw.netRevenue ?? '0.00',
+    totalExpenses: raw.totalExpenses ?? '0.00',
+    netProfit: raw.netProfit ?? '0.00',
+    trialBalanceBalanced:
+      raw.trialBalanceBalanced ?? raw.isTrialBalanceBalanced ?? true,
+    trialBalanceDifference: raw.trialBalanceDifference ?? '0.00',
+    totalAccounts: raw.totalAccounts ?? 0,
+    postedJournalsCount: raw.postedJournalsCount ?? 0,
+    draftJournalsCount: raw.draftJournalsCount ?? 0,
+  };
+}
+
+export async function listAccountingAccounts(params?: {
+  search?: string;
+  category?: AccountCategory;
+  isActive?: boolean;
+  includeHierarchy?: boolean;
+}): Promise<{ items: AccountingAccount[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.search?.trim()) query.set('search', params.search.trim());
+  if (params?.category) query.set('category', params.category);
+  if (params?.isActive !== undefined) query.set('isActive', String(params.isActive));
+  if (params?.includeHierarchy !== undefined) {
+    query.set('includeHierarchy', String(params.includeHierarchy));
+  }
+  const qs = query.toString();
+  const res = await requestJson<
+    AccountingAccount[] | { items?: AccountingAccount[]; total?: number }
+  >(`/api/accounting/accounts${qs ? `?${qs}` : ''}`, { method: 'GET' }, true);
+  if (Array.isArray(res)) {
+    return { items: res, total: res.length };
+  }
+  const items = res?.items ?? [];
+  return { items, total: res?.total ?? items.length };
+}
+
+export async function createAccountingAccount(
+  payload: CreateAccountingAccountPayload,
+): Promise<AccountingAccount> {
+  return requestJson<AccountingAccount>(
+    '/api/accounting/accounts',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function updateAccountingAccount(
+  id: string,
+  payload: UpdateAccountingAccountPayload,
+): Promise<AccountingAccount> {
+  return requestJson<AccountingAccount>(
+    `/api/accounting/accounts/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function deleteAccountingAccount(id: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(
+    `/api/accounting/accounts/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    true,
+  );
+}
+
+export async function listJournalEntries(params?: {
+  status?: JournalStatus;
+  sourceType?: JournalSourceType;
+  fromDate?: string;
+  toDate?: string;
+  branchId?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ items: JournalEntryRecord[]; total: number; totalPages: number }> {
+  const query = new URLSearchParams();
+  if (params?.status) query.set('status', params.status);
+  if (params?.sourceType) query.set('sourceType', params.sourceType);
+  if (params?.fromDate) query.set('fromDate', params.fromDate);
+  if (params?.toDate) query.set('toDate', params.toDate);
+  if (params?.branchId) query.set('branchId', params.branchId);
+  if (params?.search?.trim()) query.set('search', params.search.trim());
+  if (params?.page !== undefined) query.set('page', String(params.page));
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  const res = await requestJson<
+    | JournalEntryRecord[]
+    | { items?: JournalEntryRecord[]; total?: number; totalPages?: number }
+  >(`/api/accounting/journals${qs ? `?${qs}` : ''}`, { method: 'GET' }, true);
+  if (Array.isArray(res)) {
+    return { items: res, total: res.length, totalPages: 1 };
+  }
+  const items = res?.items ?? [];
+  const total = res?.total ?? items.length;
+  const totalPages = res?.totalPages ?? Math.max(1, Math.ceil(total / (params?.limit || 20)));
+  return { items, total, totalPages };
+}
+
+export async function getJournalEntry(id: string): Promise<JournalEntryRecord> {
+  return requestJson<JournalEntryRecord>(
+    `/api/accounting/journals/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function createJournalEntry(
+  payload: CreateJournalEntryPayload,
+): Promise<JournalEntryRecord> {
+  return requestJson<JournalEntryRecord>(
+    '/api/accounting/journals',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function postJournalEntry(id: string): Promise<JournalEntryRecord> {
+  return requestJson<JournalEntryRecord>(
+    `/api/accounting/journals/${encodeURIComponent(id)}/post`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function reverseJournalEntry(
+  id: string,
+  payload?: ReverseJournalEntryPayload,
+): Promise<JournalEntryRecord> {
+  return requestJson<JournalEntryRecord>(
+    `/api/accounting/journals/${encodeURIComponent(id)}/reverse`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    },
+    true,
+  );
+}
+
+export async function postOpeningBalances(
+  payload: PostOpeningBalancesPayload,
+): Promise<JournalEntryRecord> {
+  return requestJson<JournalEntryRecord>(
+    '/api/accounting/opening-balances',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function getGeneralLedger(params: {
+  accountId: string;
+  fromDate?: string;
+  toDate?: string;
+  branchId?: string;
+}): Promise<GeneralLedgerResponse> {
+  const query = new URLSearchParams();
+  query.set('accountId', params.accountId);
+  if (params.fromDate) query.set('fromDate', params.fromDate);
+  if (params.toDate) query.set('toDate', params.toDate);
+  if (params.branchId) query.set('branchId', params.branchId);
+  return requestJson<GeneralLedgerResponse>(
+    `/api/accounting/ledger?${query.toString()}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getTrialBalance(params?: {
+  asOfDate?: string;
+  fromDate?: string;
+  toDate?: string;
+  branchId?: string;
+}): Promise<TrialBalanceResponse> {
+  const query = new URLSearchParams();
+  if (params?.asOfDate) query.set('asOfDate', params.asOfDate);
+  if (params?.fromDate) query.set('fromDate', params.fromDate);
+  if (params?.toDate) query.set('toDate', params.toDate);
+  if (params?.branchId) query.set('branchId', params.branchId);
+  const qs = query.toString();
+  return requestJson<TrialBalanceResponse>(
+    `/api/accounting/trial-balance${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getProfitAndLoss(params?: {
+  fromDate?: string;
+  toDate?: string;
+  branchId?: string;
+}): Promise<ProfitAndLossResponse> {
+  const query = new URLSearchParams();
+  if (params?.fromDate) query.set('fromDate', params.fromDate);
+  if (params?.toDate) query.set('toDate', params.toDate);
+  if (params?.branchId) query.set('branchId', params.branchId);
+  const qs = query.toString();
+  const raw = await requestJson<{
+    period?: { fromDate?: string; toDate?: string };
+    income?: {
+      grossSales?: string;
+      salesReturns?: string;
+      netRevenue?: string;
+      otherIncome?: string;
+      accounts?: StatementLineItem[];
+    };
+    costOfGoodsSold?: { total?: string; accounts?: StatementLineItem[] };
+    grossProfit?: string;
+    expenses?: {
+      operatingExpenses?: string;
+      otherExpenses?: string;
+      totalExpenses?: string;
+      operatingAccounts?: StatementLineItem[];
+      otherAccounts?: StatementLineItem[];
+    };
+    totalExpenses?: string;
+    netProfit?: string;
+  }>(
+    `/api/accounting/profit-loss${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+  return {
+    fromDate: raw.period?.fromDate ?? params?.fromDate ?? '',
+    toDate: raw.period?.toDate ?? params?.toDate ?? '',
+    salesRevenue: raw.income?.grossSales ?? '0.00',
+    salesReturns: raw.income?.salesReturns ?? '0.00',
+    netRevenue: raw.income?.netRevenue ?? '0.00',
+    cogs: raw.costOfGoodsSold?.total ?? '0.00',
+    grossProfit: raw.grossProfit ?? '0.00',
+    operatingExpenses: raw.expenses?.operatingExpenses ?? '0.00',
+    otherExpenses: raw.expenses?.otherExpenses ?? '0.00',
+    totalExpenses: raw.totalExpenses ?? '0.00',
+    netProfit: raw.netProfit ?? '0.00',
+    incomeItems: raw.income?.accounts ?? [],
+    cogsItems: raw.costOfGoodsSold?.accounts ?? [],
+    expenseItems: [
+      ...(raw.expenses?.operatingAccounts ?? []),
+      ...(raw.expenses?.otherAccounts ?? []),
+    ],
+  };
+}
+
+export async function getBalanceSheet(params?: {
+  asOfDate?: string;
+  branchId?: string;
+}): Promise<BalanceSheetResponse> {
+  const query = new URLSearchParams();
+  if (params?.asOfDate) query.set('asOfDate', params.asOfDate);
+  if (params?.branchId) query.set('branchId', params.branchId);
+  const qs = query.toString();
+  const raw = await requestJson<{
+    asOfDate: string;
+    assets?: { total?: string; accounts?: StatementLineItem[] };
+    liabilities?: { total?: string; accounts?: StatementLineItem[] };
+    equity?: {
+      currentPeriodNetProfit?: string;
+      total?: string;
+      accounts?: StatementLineItem[];
+    };
+    totalLiabilitiesAndEquity?: string;
+    isBalanced?: boolean;
+    difference?: string;
+  }>(
+    `/api/accounting/balance-sheet${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+  return {
+    asOfDate: raw.asOfDate,
+    assets: raw.assets?.accounts ?? [],
+    totalAssets: raw.assets?.total ?? '0.00',
+    liabilities: raw.liabilities?.accounts ?? [],
+    totalLiabilities: raw.liabilities?.total ?? '0.00',
+    equity: raw.equity?.accounts ?? [],
+    currentPeriodProfitLoss: raw.equity?.currentPeriodNetProfit ?? '0.00',
+    totalEquity: raw.equity?.total ?? '0.00',
+    totalLiabilitiesAndEquity: raw.totalLiabilitiesAndEquity ?? '0.00',
+    isBalanced: raw.isBalanced ?? true,
+    difference: raw.difference ?? '0.00',
+  };
+}

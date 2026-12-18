@@ -46,7 +46,7 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
   { label: 'Credit & Aging', icon: ShieldAlert, hasChevron: true, href: '/credit' },
   { label: 'Pricing & Loyalty', icon: Tag, hasChevron: true, href: '/pricing' },
   { label: 'Expenses', icon: Wallet, hasChevron: true, href: '/expenses' },
-  { label: 'Accounting', icon: Calculator, hasChevron: true },
+  { label: 'Accounting', icon: Calculator, hasChevron: true, href: '/accounting' },
   { label: 'GST & Compliance', icon: FileCheck2, hasChevron: true },
   { label: 'Distributors', icon: Store, hasChevron: true },
   { label: 'Salesmen', icon: UserCheck, hasChevron: true },
@@ -103,7 +103,9 @@ export function Sidebar({
                     ? 'Pricing & Loyalty'
                     : pathname === '/expenses' || pathname?.startsWith('/expenses/')
                       ? 'Expenses'
-                      : null;
+                      : pathname === '/accounting' || pathname?.startsWith('/accounting/')
+                        ? 'Accounting'
+                        : null;
 
   const branchLabel = activeBranch?.name || 'Main Branch';
 

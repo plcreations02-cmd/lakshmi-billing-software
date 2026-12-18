@@ -290,6 +290,13 @@ export function BottomRow({
               >
                 Reminders
               </Link>
+              <Link
+                href="/accounting"
+                className="inline-flex items-center gap-1 font-semibold text-[#F97316] hover:text-[#EA580C]"
+              >
+                <span>Accounting &amp; Reports</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
           </div>
         )}

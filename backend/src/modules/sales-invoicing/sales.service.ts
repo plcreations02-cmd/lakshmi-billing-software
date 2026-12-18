@@ -15,6 +15,7 @@ import {
   SalesInvoiceItem,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import { hasCreditOverridePermission } from '../credit-aging-reminders/credit-aging.role-guard';
 import { CreditService } from '../credit-aging-reminders/credit.service';
 import { DiscountsService } from '../pricing-discounts-loyalty/discounts.service';
@@ -484,6 +485,7 @@ export class SalesService {
     @Optional() private readonly pricingService?: PricingService,
     @Optional() private readonly discountsService?: DiscountsService,
     @Optional() private readonly loyaltyService?: LoyaltyService,
+    @Optional() private readonly accountingService?: AccountingService,
   ) {}
 
   private async verifyBranchOwnership(
@@ -1205,8 +1207,9 @@ export class SalesService {
         await this.recalculateProductStock(tx, businessId, productId);
       }
 
+      let createdInvoicePaymentId: string | null = null;
       if (totals.effectivePaid.gt(ZERO)) {
-        await tx.paymentTransaction.create({
+        const createdPayment = await tx.paymentTransaction.create({
           data: {
             businessId,
             branchId: branch.id,
@@ -1221,6 +1224,50 @@ export class SalesService {
             createdByUserId: actorUserId,
           },
         });
+        createdInvoicePaymentId = createdPayment.id;
+      }
+
+      if (this.accountingService) {
+        const gstSplit = splitGstAmount(totals.taxAmount, taxType);
+        const cogsAmount = totals.items.reduce(
+          (acc, item) =>
+            acc.add(
+              new Prisma.Decimal(item.costPriceSnapshot ?? 0).mul(
+                item.quantity,
+              ),
+            ),
+          ZERO,
+        );
+
+        await this.accountingService.postSalesInvoiceInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          invoiceId: createdInvoice.id,
+          invoiceNumber,
+          entryDate: now,
+          actorUserId,
+          customerName: customer.name,
+          totalAmount: totals.grandTotal,
+          cgstAmount: gstSplit.cgstAmount,
+          sgstAmount: gstSplit.sgstAmount,
+          igstAmount: gstSplit.igstAmount,
+          cogsAmount,
+        });
+
+        if (createdInvoicePaymentId && totals.effectivePaid.gt(ZERO)) {
+          await this.accountingService.postPaymentInTx(tx, {
+            businessId,
+            branchId: branch.id,
+            paymentId: createdInvoicePaymentId,
+            referenceNumber: `PAY-${invoiceNumber}`,
+            direction: 'IN',
+            mode: input.paymentMode,
+            amount: totals.effectivePaid,
+            entryDate: now,
+            actorUserId,
+            partyName: customer.name,
+          });
+        }
       }
 
       if (totals.balanceDue.gt(ZERO)) {
@@ -1635,6 +1682,37 @@ export class SalesService {
           reason: input.reason,
           actorUserId,
         });
+      }
+
+      if (this.accountingService) {
+        await this.accountingService.reverseSalesInvoiceInTx(tx, {
+          businessId,
+          invoiceId: existing.id,
+          invoiceNumber: existing.invoiceNumber,
+          actorUserId,
+          reason: input.reason,
+        });
+
+        if (paidAmount.gt(ZERO)) {
+          const invoicePayments = await tx.paymentTransaction.findMany({
+            where: {
+              businessId,
+              salesInvoiceId: existing.id,
+              direction: 'IN',
+            },
+            select: { id: true, referenceNumber: true },
+          });
+          for (const p of invoicePayments) {
+            await this.accountingService.reversePaymentInTx(tx, {
+              businessId,
+              paymentId: p.id,
+              direction: 'IN',
+              referenceNumber: p.referenceNumber ?? undefined,
+              actorUserId,
+              reason: `Invoice ${existing.invoiceNumber} cancelled: ${input.reason}`,
+            });
+          }
+        }
       }
 
       await tx.auditLog.create({

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   PaymentTransaction,
@@ -13,6 +14,7 @@ import {
   PurchaseBillItem,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import {
   computePurchaseBillTotals,
   determineGstType,
@@ -482,7 +484,10 @@ const BILL_DETAIL_INCLUDE = {
 
 @Injectable()
 export class PurchasesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly accountingService?: AccountingService,
+  ) {}
 
   private async verifyBranchOwnership(
     businessId: string,
@@ -876,8 +881,9 @@ export class PurchasesService {
         });
       }
 
+      let createdBillPaymentId: string | null = null;
       if (totals.effectivePaid.gt(ZERO)) {
-        await tx.paymentTransaction.create({
+        const createdPayment = await tx.paymentTransaction.create({
           data: {
             businessId,
             branchId: branch.id,
@@ -892,6 +898,39 @@ export class PurchasesService {
             createdByUserId: actorUserId,
           },
         });
+        createdBillPaymentId = createdPayment.id;
+      }
+
+      if (this.accountingService) {
+        const gstSplit = splitGstAmount(totals.taxAmount, taxType);
+        await this.accountingService.postPurchaseBillInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          billId: createdBill.id,
+          billNumber,
+          entryDate: billedAt,
+          actorUserId,
+          supplierName: supplier.name,
+          totalAmount: totals.grandTotal,
+          cgstAmount: gstSplit.cgstAmount,
+          sgstAmount: gstSplit.sgstAmount,
+          igstAmount: gstSplit.igstAmount,
+        });
+
+        if (createdBillPaymentId && totals.effectivePaid.gt(ZERO)) {
+          await this.accountingService.postPaymentInTx(tx, {
+            businessId,
+            branchId: branch.id,
+            paymentId: createdBillPaymentId,
+            referenceNumber: `PAY-${billNumber}`,
+            direction: 'OUT',
+            mode: input.paymentMode,
+            amount: totals.effectivePaid,
+            entryDate: billedAt,
+            actorUserId,
+            partyName: supplier.name,
+          });
+        }
       }
 
       if (totals.balanceDue.gt(ZERO)) {
@@ -1328,6 +1367,37 @@ export class PurchasesService {
         },
         include: BILL_DETAIL_INCLUDE,
       });
+
+      if (this.accountingService) {
+        await this.accountingService.reversePurchaseBillInTx(tx, {
+          businessId,
+          billId: existing.id,
+          billNumber: existing.billNumber,
+          actorUserId,
+          reason: input.reason,
+        });
+
+        if (paidAmount.gt(ZERO)) {
+          const billPayments = await tx.paymentTransaction.findMany({
+            where: {
+              businessId,
+              purchaseBillId: existing.id,
+              direction: 'OUT',
+            },
+            select: { id: true, referenceNumber: true },
+          });
+          for (const p of billPayments) {
+            await this.accountingService.reversePaymentInTx(tx, {
+              businessId,
+              paymentId: p.id,
+              direction: 'OUT',
+              referenceNumber: p.referenceNumber ?? undefined,
+              actorUserId,
+              reason: `Bill ${existing.billNumber} cancelled: ${input.reason}`,
+            });
+          }
+        }
+      }
 
       await tx.auditLog.create({
         data: {

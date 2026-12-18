@@ -1,10 +1,12 @@
 import {
   ConflictException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AccountingService } from '../accounting-reports/accounting.service';
 import { LoginInput, RegisterOwnerInput } from './auth.schemas';
 import { getJwtAccessSecret } from './jwt-auth.guard';
 import { signAccessToken } from './jwt.util';
@@ -14,7 +16,10 @@ const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 3600;
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly accountingService?: AccountingService,
+  ) {}
 
   async registerOwner(input: RegisterOwnerInput) {
     const email = input.email.trim().toLowerCase();
@@ -95,6 +100,10 @@ export class AuthService {
           },
         },
       });
+
+      if (this.accountingService) {
+        await this.accountingService.seedDefaultAccountsInTx(tx, business.id);
+      }
 
       return { business, branch, role, user };
     });
