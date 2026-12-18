@@ -766,12 +766,19 @@ export interface CreateSalesInvoiceItemPayload {
   description?: string | null;
 }
 
+export interface SplitPaymentLine {
+  mode: Exclude<PaymentMode, 'CREDIT'>;
+  amount: string;
+  referenceNumber?: string | null;
+}
+
 export interface CreateSalesInvoicePayload {
   customerId?: string | null;
   branchId?: string | null;
   warehouseId?: string | null;
   paymentMode: PaymentMode;
   paidAmount?: string | null;
+  payments?: SplitPaymentLine[];
   invoiceDiscount?: string;
   discountRuleId?: string | null;
   discountReason?: string | null;

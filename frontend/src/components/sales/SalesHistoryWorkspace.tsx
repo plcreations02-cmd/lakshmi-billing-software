@@ -354,6 +354,12 @@ export function SalesHistoryWorkspace() {
                 <span>Sales Returns</span>
               </Link>
               <Link
+                href="/sales/pos"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#121212] bg-[#121212] px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
+              >
+                <span>POS Quick Billing</span>
+              </Link>
+              <Link
                 href="/sales/new"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#F97316] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#EA580C]"
               >

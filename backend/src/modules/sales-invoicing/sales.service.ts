@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import {
   InvoiceStatus,
+  PaymentMode,
   PaymentTransaction,
   Prisma,
   SalesInvoice,
@@ -859,12 +860,65 @@ export class SalesService {
         ZERO,
       ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
+      const splitInputPayments =
+        input.payments && input.payments.length > 0 ? input.payments : null;
+
       const hasExplicitPaidAmount =
         input.paidAmount !== undefined && input.paidAmount !== null;
       let finalEffectivePaid = rawTotals.effectivePaid;
       let finalChangeAmount = rawTotals.changeAmount;
+      const allocatedSplitLegs: Array<{
+        mode: PaymentMode;
+        amount: Prisma.Decimal;
+        referenceNumber: string | null;
+      }> = [];
 
-      if (loyaltyDiscountAmount.gt(ZERO)) {
+      if (splitInputPayments) {
+        const tenderedTotal = splitInputPayments
+          .reduce((sum, p) => sum.add(new Prisma.Decimal(p.amount)), ZERO)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        const nonCashTotal = splitInputPayments
+          .filter((p) => p.mode !== 'CASH')
+          .reduce((sum, p) => sum.add(new Prisma.Decimal(p.amount)), ZERO)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+        if (nonCashTotal.gt(finalGrandTotal)) {
+          throw new BadRequestException(
+            'Non-cash split payments cannot exceed invoice grand total',
+          );
+        }
+
+        finalEffectivePaid = Prisma.Decimal.min(tenderedTotal, finalGrandTotal);
+        finalChangeAmount = Prisma.Decimal.max(
+          ZERO,
+          tenderedTotal.sub(finalGrandTotal),
+        ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+        // Allocate non-cash legs first, then cash legs up to remaining payable
+        let remainingPayable = finalEffectivePaid;
+        const orderedLegs = [
+          ...splitInputPayments.filter((p) => p.mode !== 'CASH'),
+          ...splitInputPayments.filter((p) => p.mode === 'CASH'),
+        ];
+        for (const leg of orderedLegs) {
+          if (remainingPayable.lte(ZERO)) break;
+          const legRaw = new Prisma.Decimal(leg.amount).toDecimalPlaces(
+            2,
+            Prisma.Decimal.ROUND_HALF_UP,
+          );
+          const legEffective = Prisma.Decimal.min(legRaw, remainingPayable);
+          if (legEffective.gt(ZERO)) {
+            allocatedSplitLegs.push({
+              mode: leg.mode,
+              amount: legEffective,
+              referenceNumber: leg.referenceNumber ?? null,
+            });
+            remainingPayable = remainingPayable
+              .sub(legEffective)
+              .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+          }
+        }
+      } else if (loyaltyDiscountAmount.gt(ZERO)) {
         if (input.paymentMode === 'CREDIT' && !hasExplicitPaidAmount) {
           finalEffectivePaid = ZERO;
           finalChangeAmount = ZERO;
@@ -883,6 +937,13 @@ export class SalesService {
           ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
         }
       }
+
+      const effectiveInvoicePaymentMode: PaymentMode =
+        allocatedSplitLegs.length > 0
+          ? allocatedSplitLegs.reduce((best, cur) =>
+              cur.amount.gt(best.amount) ? cur : best,
+            ).mode
+          : input.paymentMode;
 
       const finalBalanceDue = finalGrandTotal
         .sub(finalEffectivePaid)
@@ -1075,7 +1136,7 @@ export class SalesService {
           invoiceNumber,
           issuedAt: now,
           dueDate: parsedDueDate,
-          paymentMode: input.paymentMode,
+          paymentMode: effectiveInvoicePaymentMode,
           status: totals.status,
           subtotal: totals.subtotal,
           discountAmount: totals.discountAmount,
@@ -1207,24 +1268,65 @@ export class SalesService {
         await this.recalculateProductStock(tx, businessId, productId);
       }
 
-      let createdInvoicePaymentId: string | null = null;
-      if (totals.effectivePaid.gt(ZERO)) {
+      const createdInvoicePayments: Array<{
+        id: string;
+        mode: PaymentMode;
+        amount: Prisma.Decimal;
+        referenceNumber: string;
+      }> = [];
+      if (allocatedSplitLegs.length > 0) {
+        for (let idx = 0; idx < allocatedSplitLegs.length; idx += 1) {
+          const leg = allocatedSplitLegs[idx];
+          const refNumber =
+            leg.referenceNumber ||
+            (allocatedSplitLegs.length > 1
+              ? `PAY-${invoiceNumber}-${idx + 1}`
+              : `PAY-${invoiceNumber}`);
+          const createdPayment = await tx.paymentTransaction.create({
+            data: {
+              businessId,
+              branchId: branch.id,
+              partyId: customer.id,
+              salesInvoiceId: createdInvoice.id,
+              referenceNumber: refNumber,
+              direction: 'IN',
+              mode: leg.mode,
+              amount: leg.amount,
+              paidAt: now,
+              notes: `Split payment (${leg.mode}) received for sales invoice ${invoiceNumber}`,
+              createdByUserId: actorUserId,
+            },
+          });
+          createdInvoicePayments.push({
+            id: createdPayment.id,
+            mode: leg.mode,
+            amount: leg.amount,
+            referenceNumber: refNumber,
+          });
+        }
+      } else if (totals.effectivePaid.gt(ZERO)) {
+        const refNumber = `PAY-${invoiceNumber}`;
         const createdPayment = await tx.paymentTransaction.create({
           data: {
             businessId,
             branchId: branch.id,
             partyId: customer.id,
             salesInvoiceId: createdInvoice.id,
-            referenceNumber: `PAY-${invoiceNumber}`,
+            referenceNumber: refNumber,
             direction: 'IN',
-            mode: input.paymentMode,
+            mode: effectiveInvoicePaymentMode,
             amount: totals.effectivePaid,
             paidAt: now,
             notes: `Payment received for sales invoice ${invoiceNumber}`,
             createdByUserId: actorUserId,
           },
         });
-        createdInvoicePaymentId = createdPayment.id;
+        createdInvoicePayments.push({
+          id: createdPayment.id,
+          mode: effectiveInvoicePaymentMode,
+          amount: totals.effectivePaid,
+          referenceNumber: refNumber,
+        });
       }
 
       if (this.accountingService) {
@@ -1254,15 +1356,15 @@ export class SalesService {
           cogsAmount,
         });
 
-        if (createdInvoicePaymentId && totals.effectivePaid.gt(ZERO)) {
+        for (const pmt of createdInvoicePayments) {
           await this.accountingService.postPaymentInTx(tx, {
             businessId,
             branchId: branch.id,
-            paymentId: createdInvoicePaymentId,
-            referenceNumber: `PAY-${invoiceNumber}`,
+            paymentId: pmt.id,
+            referenceNumber: pmt.referenceNumber,
             direction: 'IN',
-            mode: input.paymentMode,
-            amount: totals.effectivePaid,
+            mode: pmt.mode,
+            amount: pmt.amount,
             entryDate: now,
             actorUserId,
             partyName: customer.name,
@@ -1293,7 +1395,15 @@ export class SalesService {
             customerId: customer.id,
             branchId: branch.id,
             warehouseId: warehouse.id,
-            paymentMode: input.paymentMode,
+            paymentMode: effectiveInvoicePaymentMode,
+            splitPayments:
+              allocatedSplitLegs.length > 0
+                ? allocatedSplitLegs.map((l) => ({
+                    mode: l.mode,
+                    amount: formatMoney(l.amount),
+                    referenceNumber: l.referenceNumber,
+                  }))
+                : undefined,
             status: totals.status,
             totalAmount: formatMoney(totals.grandTotal),
             paidAmount: formatMoney(totals.effectivePaid),

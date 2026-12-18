@@ -582,4 +582,52 @@ describe('Sales Invoicing API (DB e2e)', () => {
       .expect(200);
     expect(branchFiltered.body.data.items.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('supports split/multiple payment modes (CASH + UPI) and rejects non-cash overpayment', async () => {
+    // 1. Non-cash split exceeding total -> 400
+    await request(app.getHttpServer())
+      .post('/api/sales/invoices')
+      .set('Authorization', `Bearer ${bizAToken}`)
+      .send({
+        customerId: customerAId,
+        paymentMode: 'UPI',
+        payments: [
+          { mode: 'UPI', amount: '5000.00', referenceNumber: 'UTR-OVER' },
+        ],
+        items: [{ productId: riceProductId, quantity: '1.000', unitPrice: '1000.00', taxRate: '5.00' }],
+      })
+      .expect(400);
+
+    // 2. Valid CASH + UPI split payment on 1.000 Rice (1000 + 5% = 1050.00)
+    const splitRes = await request(app.getHttpServer())
+      .post('/api/sales/invoices')
+      .set('Authorization', `Bearer ${bizAToken}`)
+      .set('Idempotency-Key', `split-pos-${Date.now()}`)
+      .send({
+        customerId: customerAId,
+        paymentMode: 'UPI',
+        payments: [
+          { mode: 'UPI', amount: '600.00', referenceNumber: 'UTR-SPLIT-01' },
+          { mode: 'CASH', amount: '500.00' },
+        ],
+        items: [{ productId: riceProductId, quantity: '1.000', unitPrice: '1000.00', taxRate: '5.00' }],
+      })
+      .expect(201);
+
+    const splitInv = splitRes.body.data;
+    expect(splitInv.status).toBe('PAID');
+    expect(splitInv.totalAmount).toBe('1050.00');
+    expect(splitInv.paidAmount).toBe('1050.00');
+    expect(splitInv.changeAmount).toBe('50.00');
+    expect(splitInv.paymentTransactions.length).toBe(2);
+    expect(
+      splitInv.paymentTransactions.map((p: { mode: string; amount: string }) => ({
+        mode: p.mode,
+        amount: p.amount,
+      })),
+    ).toEqual([
+      { mode: 'UPI', amount: '600.00' },
+      { mode: 'CASH', amount: '450.00' },
+    ]);
+  });
 });

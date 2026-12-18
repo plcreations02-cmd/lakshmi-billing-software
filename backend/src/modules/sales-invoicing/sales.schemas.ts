@@ -101,6 +101,24 @@ export type CreateSalesInvoiceItemInput = z.infer<
   typeof CreateSalesInvoiceItemSchema
 >;
 
+export const SplitPaymentModeEnum = z.enum([
+  'UPI',
+  'CASH',
+  'CARD',
+  'BANK_TRANSFER',
+]);
+
+export const SplitPaymentLineSchema = z.object({
+  mode: SplitPaymentModeEnum,
+  amount: NonNegativeMoneyDecimalSchema.refine(
+    (val) => new Prisma.Decimal(val).gt(0),
+    'Split payment amount must be greater than zero',
+  ),
+  referenceNumber: OptionalTrimmedString(64),
+});
+
+export type SplitPaymentLineInput = z.infer<typeof SplitPaymentLineSchema>;
+
 export const CreateSalesInvoiceSchema = z.object({
   customerId: OptionalTrimmedString(64),
   branchId: OptionalTrimmedString(64),
@@ -111,6 +129,7 @@ export const CreateSalesInvoiceSchema = z.object({
     .optional()
     .nullable()
     .transform((val) => (val === '' ? null : val)),
+  payments: z.array(SplitPaymentLineSchema).max(5).optional(),
   invoiceDiscount: NonNegativeMoneyDecimalSchema.default('0.00'),
   gstType: GstTypeEnum.optional(),
   dueDate: OptionalIsoDateString,
@@ -180,6 +199,17 @@ export class CreateSalesInvoiceItemDto {
   description?: string | null;
 }
 
+export class SplitPaymentLineDto {
+  @ApiProperty({ enum: ['UPI', 'CASH', 'CARD', 'BANK_TRANSFER'], example: 'CASH' })
+  mode!: 'UPI' | 'CASH' | 'CARD' | 'BANK_TRANSFER';
+
+  @ApiProperty({ example: '1500.00' })
+  amount!: string;
+
+  @ApiPropertyOptional({ example: 'UTR123456' })
+  referenceNumber?: string | null;
+}
+
 export class CreateSalesInvoiceDto {
   @ApiPropertyOptional({ example: 'clxcustomer123' })
   customerId?: string | null;
@@ -198,6 +228,9 @@ export class CreateSalesInvoiceDto {
 
   @ApiPropertyOptional({ example: '3000.00' })
   paidAmount?: string | null;
+
+  @ApiPropertyOptional({ type: [SplitPaymentLineDto] })
+  payments?: SplitPaymentLineDto[];
 
   @ApiPropertyOptional({ example: '100.00', default: '0.00' })
   invoiceDiscount?: string;

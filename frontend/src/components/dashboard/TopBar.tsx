@@ -190,6 +190,13 @@ export function TopBar({
 
       {/* Right: + New Bill split button & Utility Icons */}
       <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+        <Link
+          href="/sales/pos"
+          title="POS Quick Billing"
+          className="inline-flex items-center gap-1 rounded-lg border border-[#121212] bg-[#121212] px-2.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
+        >
+          <span>POS</span>
+        </Link>
         <div className="inline-flex items-stretch overflow-hidden rounded-lg bg-[#F97316] text-white shadow-xs">
           <Link
             href="/sales/new"
