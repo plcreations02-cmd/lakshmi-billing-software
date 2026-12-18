@@ -4,11 +4,16 @@
   "private": true,
   "packageManager": "pnpm@12.10.1",
   "scripts": {
+    "dev": "pnpm --parallel --filter @pl/api --filter @pl/web dev",
+    "dev:web": "pnpm --filter @pl/web dev",
+    "dev:api": "pnpm --filter @pl/api dev",
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
     "db:validate": "pnpm --filter @pl/api prisma:validate",
-    "test:e2e": "pnpm --filter @pl/web test:e2e"
+    "db:generate": "pnpm --filter @pl/api prisma:generate",
+    "test:e2e": "pnpm --filter @pl/web test:e2e",
+    "test:api:e2e": "pnpm --filter @pl/api test:e2e --runInBand"
   },
   "engines": {
     "node": ">=22.0.0",
