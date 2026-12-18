@@ -6,17 +6,20 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  Award,
   Barcode,
   CheckCircle2,
   Loader2,
   LogIn,
   Minus,
   Package,
+  Percent,
   Plus,
   Printer,
   Receipt,
   Search,
   ShieldAlert,
+  Tag,
   Trash2,
   User,
   X,
@@ -32,17 +35,25 @@ import {
   checkCustomerCredit,
   clearAccessToken,
   createSalesInvoice,
+  evaluateDiscounts,
   fetchDashboardOverview,
   fetchMyBusinesses,
   formatINRDisplay,
   getAccessToken,
+  getCustomerLoyaltyDetail,
+  getLoyaltySettings,
+  listDiscountRules,
   listParties,
   listProducts,
+  resolveEffectivePricing,
   searchDashboard,
   type AuthSessionResponse,
   type BusinessMembership,
   type CreditCheckResponse,
+  type DiscountRuleRecord,
+  type EvaluateDiscountsResponse,
   type GstType,
+  type LoyaltySettings,
   type PartyRecord,
   type PaymentMode,
   type ProductRecord,
@@ -115,6 +126,20 @@ export function NewSaleWorkspace() {
   const [overrideCreditLimit, setOverrideCreditLimit] = useState(false);
   const [creditOverrideReason, setCreditOverrideReason] = useState('');
 
+  // M18: Pricing Tiers, Discounts & Loyalty
+  const [activeTierName, setActiveTierName] = useState<string | null>(null);
+  const [discountRules, setDiscountRules] = useState<DiscountRuleRecord[]>([]);
+  const [selectedDiscountRuleId, setSelectedDiscountRuleId] = useState<string>('');
+  const [discountReason, setDiscountReason] = useState<string>('');
+  const [discountEval, setDiscountEval] = useState<EvaluateDiscountsResponse | null>(
+    null,
+  );
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings | null>(
+    null,
+  );
+  const [customerLoyaltyBalance, setCustomerLoyaltyBalance] = useState<number>(0);
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<string>('');
+
   const loadWorkspaceContext = useCallback(async (targetBranchId?: string) => {
     const token = getAccessToken();
     if (!token) {
@@ -128,28 +153,33 @@ export function NewSaleWorkspace() {
 
     setIsAuthenticated(true);
     try {
-      const [myBiz, overview, custResp, prodResp] = await Promise.all([
-        fetchMyBusinesses().catch(() => []),
-        fetchDashboardOverview('7d', targetBranchId).catch(() => null),
-        listParties({ type: 'CUSTOMER', limit: 100 }).catch(() => ({
-          items: [],
-          total: 0,
-          page: 1,
-          limit: 100,
-          totalPages: 0,
-        })),
-        listProducts({ isActive: true, limit: 20 }).catch(() => ({
-          items: [],
-          total: 0,
-          page: 1,
-          limit: 20,
-          totalPages: 0,
-        })),
-      ]);
+      const [myBiz, overview, custResp, prodResp, rulesResp, loyaltyResp] =
+        await Promise.all([
+          fetchMyBusinesses().catch(() => []),
+          fetchDashboardOverview('7d', targetBranchId).catch(() => null),
+          listParties({ type: 'CUSTOMER', limit: 100 }).catch(() => ({
+            items: [],
+            total: 0,
+            page: 1,
+            limit: 100,
+            totalPages: 0,
+          })),
+          listProducts({ isActive: true, limit: 20 }).catch(() => ({
+            items: [],
+            total: 0,
+            page: 1,
+            limit: 20,
+            totalPages: 0,
+          })),
+          listDiscountRules({ isActive: true }).catch(() => []),
+          getLoyaltySettings().catch(() => null),
+        ]);
 
       setBusinesses(myBiz);
       setCustomers(custResp.items);
       setProductResults(prodResp.items);
+      setDiscountRules(rulesResp);
+      setLoyaltySettings(loyaltyResp);
 
       if (overview) {
         setBranches(overview.context.branches);
@@ -245,6 +275,28 @@ export function NewSaleWorkspace() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const maxRedeemablePoints = useMemo(() => {
+    if (!loyaltySettings?.isEnabled || !customerId) return 0;
+    const cap = loyaltySettings.maxRedemptionPerInvoicePoints;
+    if (cap != null && cap > 0) {
+      return Math.min(customerLoyaltyBalance, cap);
+    }
+    return customerLoyaltyBalance;
+  }, [loyaltySettings, customerId, customerLoyaltyBalance]);
+
+  const parsedLoyaltyRedeemPoints = useMemo(() => {
+    if (!loyaltySettings?.isEnabled || !customerId) return 0;
+    const raw = Number.parseInt(loyaltyPointsToRedeem, 10);
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Math.min(raw, maxRedeemablePoints);
+  }, [loyaltySettings, customerId, loyaltyPointsToRedeem, maxRedeemablePoints]);
+
+  const loyaltyDiscountCurrency = useMemo(() => {
+    if (!loyaltySettings?.isEnabled || parsedLoyaltyRedeemPoints <= 0) return 0;
+    const ptVal = Number.parseFloat(loyaltySettings.pointValueInCurrency) || 0;
+    return Math.round((parsedLoyaltyRedeemPoints * ptVal + Number.EPSILON) * 100) / 100;
+  }, [loyaltySettings, parsedLoyaltyRedeemPoints]);
+
   const summary = useMemo(
     () =>
       computeDraftSummary(
@@ -254,9 +306,133 @@ export function NewSaleWorkspace() {
         paymentMode,
         paidAmount,
         paidAmountTouched,
+        loyaltyDiscountCurrency,
       ),
-    [items, invoiceDiscount, gstType, paymentMode, paidAmount, paidAmountTouched],
+    [
+      items,
+      invoiceDiscount,
+      gstType,
+      paymentMode,
+      paidAmount,
+      paidAmountTouched,
+      loyaltyDiscountCurrency,
+    ],
   );
+
+  const estimatedLoyaltyEarned = useMemo(() => {
+    if (!loyaltySettings?.isEnabled || !customerId || summary.grandTotal <= 0) {
+      return 0;
+    }
+    const perPoint = Number.parseFloat(loyaltySettings.earnAmountPerPoint) || 0;
+    if (perPoint <= 0) return 0;
+    const ptsPerUnit = loyaltySettings.pointsPerUnit || 1;
+    return Math.floor(summary.grandTotal / perPoint) * ptsPerUnit;
+  }, [loyaltySettings, customerId, summary.grandTotal]);
+
+  // M18: Load customer loyalty balance & re-resolve effective prices when customer changes
+  useEffect(() => {
+    if (!isAuthenticated || !customerId) {
+      setCustomerLoyaltyBalance(0);
+      setLoyaltyPointsToRedeem('');
+      setActiveTierName(null);
+      return;
+    }
+    let cancelled = false;
+    if (loyaltySettings?.isEnabled) {
+      void getCustomerLoyaltyDetail(customerId)
+        .then((detail) => {
+          if (!cancelled) {
+            setCustomerLoyaltyBalance(detail.customer.loyaltyPointsBalance ?? 0);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setCustomerLoyaltyBalance(0);
+        });
+    } else {
+      setCustomerLoyaltyBalance(0);
+    }
+
+    const currentProductIds = items.map((i) => i.productId);
+    if (currentProductIds.length > 0) {
+      void resolveEffectivePricing({
+        customerId,
+        productIds: currentProductIds,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setActiveTierName(res.tierName ?? null);
+          const byProduct = new Map(res.items.map((r) => [r.productId, r]));
+          setItems((prev) =>
+            prev.map((item) => {
+              const resolved = byProduct.get(item.productId);
+              if (!resolved) return item;
+              return {
+                ...item,
+                unitPrice: resolved.effectivePrice,
+                pricingSource: resolved.source,
+                pricingTierName: resolved.tierName ?? res.tierName ?? null,
+              };
+            }),
+          );
+        })
+        .catch(() => {});
+    } else {
+      void resolveEffectivePricing({
+        customerId,
+        productIds: [],
+      })
+        .then((res) => {
+          if (!cancelled) setActiveTierName(res.tierName ?? null);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, customerId, loyaltySettings?.isEnabled]);
+
+  // M18: Evaluate discounts preview
+  useEffect(() => {
+    if (!isAuthenticated || items.length === 0) {
+      setDiscountEval(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await evaluateDiscounts({
+          customerId: customerId || null,
+          discountRuleId: selectedDiscountRuleId || null,
+          manualInvoiceDiscount: Number.parseFloat(invoiceDiscount) || 0,
+          discountReason: discountReason.trim() || null,
+          subtotal: summary.subtotal,
+          items: items.map((i) => ({
+            productId: i.productId,
+            quantity: Number.parseFloat(i.quantity) || 0,
+            unitPrice: Number.parseFloat(i.unitPrice) || 0,
+            discountAmount: Number.parseFloat(i.discountAmount) || 0,
+          })),
+        });
+        if (!cancelled) setDiscountEval(res);
+      } catch {
+        if (!cancelled) setDiscountEval(null);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    isAuthenticated,
+    customerId,
+    selectedDiscountRuleId,
+    invoiceDiscount,
+    discountReason,
+    summary.subtotal,
+    items,
+  ]);
 
   useEffect(() => {
     if (!isAuthenticated || !customerId) {
@@ -294,39 +470,69 @@ export function NewSaleWorkspace() {
     };
   }, [isAuthenticated, customerId, summary.balanceDue, branchId]);
 
-  const addProductToCart = useCallback((product: ProductRecord) => {
-    setError(null);
-    setItems((prev) => {
-      const existingIdx = prev.findIndex((i) => i.productId === product.id);
-      if (existingIdx >= 0) {
-        const next = [...prev];
-        const currentQty = Number.parseFloat(next[existingIdx].quantity) || 0;
-        next[existingIdx] = {
-          ...next[existingIdx],
-          quantity: String(currentQty + 1),
-        };
-        return next;
+  const addProductToCart = useCallback(
+    (product: ProductRecord) => {
+      setError(null);
+      setItems((prev) => {
+        const existingIdx = prev.findIndex((i) => i.productId === product.id);
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          const currentQty = Number.parseFloat(next[existingIdx].quantity) || 0;
+          next[existingIdx] = {
+            ...next[existingIdx],
+            quantity: String(currentQty + 1),
+          };
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            sku: product.sku,
+            name: product.name,
+            hsnCode: product.hsnCode,
+            unit: product.unit || 'PCS',
+            availableStock: Number.parseFloat(product.stockQty) || 0,
+            quantity: '1',
+            unitPrice: product.salePrice,
+            baseUnitPrice: product.salePrice,
+            pricingSource: 'BASE_PRICE',
+            pricingTierName: activeTierName,
+            discountAmount: '0.00',
+            taxRate: product.taxRate || '0.00',
+          },
+        ];
+      });
+      if (isAuthenticated) {
+        void resolveEffectivePricing({
+          customerId: customerId || null,
+          productIds: [product.id],
+        })
+          .then((res) => {
+            if (res.tierName) setActiveTierName(res.tierName);
+            const match = res.items.find((r) => r.productId === product.id);
+            if (!match) return;
+            setItems((prev) =>
+              prev.map((item) =>
+                item.productId === product.id
+                  ? {
+                      ...item,
+                      unitPrice: match.effectivePrice,
+                      pricingSource: match.source,
+                      pricingTierName: match.tierName ?? res.tierName ?? null,
+                    }
+                  : item,
+              ),
+            );
+          })
+          .catch(() => {});
       }
-      return [
-        ...prev,
-        {
-          productId: product.id,
-          sku: product.sku,
-          name: product.name,
-          hsnCode: product.hsnCode,
-          unit: product.unit || 'PCS',
-          availableStock: Number.parseFloat(product.stockQty) || 0,
-          quantity: '1',
-          unitPrice: product.salePrice,
-          discountAmount: '0.00',
-          taxRate: product.taxRate || '0.00',
-        },
-      ];
-    });
-    setProductQuery('');
-    setProductDropdownOpen(false);
-    skuInputRef.current?.focus();
-  }, []);
+      setProductQuery('');
+      setProductDropdownOpen(false);
+      skuInputRef.current?.focus();
+    },
+    [isAuthenticated, customerId, activeTierName],
+  );
 
   const handleProductSearchKeyDown = async (
     e: React.KeyboardEvent<HTMLInputElement>,
@@ -422,6 +628,11 @@ export function NewSaleWorkspace() {
     setCreatedInvoice(null);
     setOverrideCreditLimit(false);
     setCreditOverrideReason('');
+    setSelectedDiscountRuleId('');
+    setDiscountReason('');
+    setDiscountEval(null);
+    setLoyaltyPointsToRedeem('');
+    setActiveTierName(null);
     setIdempotencyKey(generateIdempotencyKey());
   };
 
@@ -499,6 +710,10 @@ export function NewSaleWorkspace() {
           paymentMode,
           paidAmount: payloadPaidAmount,
           invoiceDiscount: safeInvoiceDiscount,
+          discountRuleId: selectedDiscountRuleId || null,
+          discountReason: discountReason.trim() || null,
+          loyaltyPointsToRedeem:
+            parsedLoyaltyRedeemPoints > 0 ? parsedLoyaltyRedeemPoints : undefined,
           gstType,
           dueDate: dueDate ? new Date(dueDate).toISOString() : null,
           notes: notes.trim() || null,
@@ -792,6 +1007,35 @@ export function NewSaleWorkspace() {
                 </div>
               </div>
 
+              {(createdInvoice.pricingTierNameSnapshot ||
+                (createdInvoice.loyaltyPointsRedeemed ?? 0) > 0 ||
+                (createdInvoice.loyaltyPointsEarned ?? 0) > 0) && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs">
+                  {createdInvoice.pricingTierNameSnapshot && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-medium text-[#C2410C]">
+                      <Tag className="h-3 w-3" />
+                      Tier: {createdInvoice.pricingTierNameSnapshot}
+                    </span>
+                  )}
+                  {(createdInvoice.loyaltyPointsRedeemed ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 font-medium text-[#B45309]">
+                      <Award className="h-3 w-3" />
+                      Redeemed {createdInvoice.loyaltyPointsRedeemed} pts (-
+                      {formatINRDisplay(
+                        createdInvoice.loyaltyDiscountAmount ?? '0',
+                      )}
+                      )
+                    </span>
+                  )}
+                  {(createdInvoice.loyaltyPointsEarned ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-0.5 font-medium text-[#15803D]">
+                      <Award className="h-3 w-3" />+
+                      {createdInvoice.loyaltyPointsEarned} pts earned
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                 <Link
                   href={`/sales/${createdInvoice.id}?format=a4`}
@@ -857,6 +1101,30 @@ export function NewSaleWorkspace() {
                             </option>
                           ))}
                       </select>
+                      {(activeTierName ||
+                        (customerId && loyaltySettings?.isEnabled)) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                          {activeTierName && (
+                            <span
+                              data-testid="customer-tier-badge"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-semibold text-[#C2410C]"
+                            >
+                              <Tag className="h-3 w-3" />
+                              Tier: {activeTierName}
+                            </span>
+                          )}
+                          {customerId && loyaltySettings?.isEnabled && (
+                            <span
+                              data-testid="customer-loyalty-balance"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#15803D]"
+                            >
+                              <Award className="h-3 w-3" />
+                              Loyalty Points Balance:{' '}
+                              {customerLoyaltyBalance.toLocaleString('en-IN')} pts
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -1145,9 +1413,22 @@ export function NewSaleWorkspace() {
                               return (
                                 <tr key={item.productId} className="hover:bg-slate-50/70">
                                   <td className="px-4 py-3">
-                                    <p className="font-semibold text-slate-900">
-                                      {item.name}
-                                    </p>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <p className="font-semibold text-slate-900">
+                                        {item.name}
+                                      </p>
+                                      {item.pricingSource === 'CUSTOMER_PRODUCT' && (
+                                        <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
+                                          Custom Price
+                                        </span>
+                                      )}
+                                      {(item.pricingSource === 'TIER_PRODUCT' ||
+                                        item.pricingSource === 'TIER_DEFAULT') && (
+                                        <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
+                                          Tier: {item.pricingTierName || activeTierName || 'Applied'}
+                                        </span>
+                                      )}
+                                    </div>
                                     <p className="text-[11px] text-slate-500">
                                       SKU: {item.sku} · Avail:{' '}
                                       <span className="tabular-nums font-medium">
@@ -1270,9 +1551,22 @@ export function NewSaleWorkspace() {
                             <div key={item.productId} className="space-y-3 p-4">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-slate-900">
-                                    {item.name}
-                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="truncate text-sm font-semibold text-slate-900">
+                                      {item.name}
+                                    </p>
+                                    {item.pricingSource === 'CUSTOMER_PRODUCT' && (
+                                      <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
+                                        Custom Price
+                                      </span>
+                                    )}
+                                    {(item.pricingSource === 'TIER_PRODUCT' ||
+                                      item.pricingSource === 'TIER_DEFAULT') && (
+                                      <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
+                                        Tier: {item.pricingTierName || activeTierName || 'Applied'}
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-[11px] text-slate-500">
                                     SKU: {item.sku} · Stock: {formatQty(item.availableStock)}{' '}
                                     {item.unit}
@@ -1468,6 +1762,139 @@ export function NewSaleWorkspace() {
                         className="tabular-nums w-24 rounded-md border border-[#E5E7EB] px-2 py-1 text-right text-xs text-slate-900 focus:border-[#F97316] focus:outline-none"
                       />
                     </div>
+
+                    {/* M18: Discount Rule Selector & Reason */}
+                    {discountRules.length > 0 && (
+                      <div className="space-y-1.5 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-2.5">
+                        <label
+                          htmlFor="sale-discount-rule"
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-700"
+                        >
+                          <Percent className="h-3 w-3 text-[#EA580C]" />
+                          <span>Discount Rule</span>
+                        </label>
+                        <select
+                          id="sale-discount-rule"
+                          value={selectedDiscountRuleId}
+                          onChange={async (e) => {
+                            const ruleId = e.target.value;
+                            setSelectedDiscountRuleId(ruleId);
+                            if (ruleId && isAuthenticated && items.length > 0) {
+                              try {
+                                const res = await evaluateDiscounts({
+                                  customerId: customerId || null,
+                                  discountRuleId: ruleId,
+                                  subtotal: summary.subtotal,
+                                  items: items.map((i) => ({
+                                    productId: i.productId,
+                                    quantity: Number.parseFloat(i.quantity) || 0,
+                                    unitPrice: Number.parseFloat(i.unitPrice) || 0,
+                                    discountAmount:
+                                      Number.parseFloat(i.discountAmount) || 0,
+                                  })),
+                                });
+                                setDiscountEval(res);
+                                if (res.recommendedInvoiceDiscount) {
+                                  setInvoiceDiscount(res.recommendedInvoiceDiscount);
+                                }
+                              } catch {
+                                // ignore transient preview error
+                              }
+                            }
+                          }}
+                          className="w-full rounded-md border border-[#E5E7EB] bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-[#EA580C] focus:outline-none"
+                        >
+                          <option value="">No rule / Manual discount</option>
+                          {discountRules.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name} (
+                              {r.valueType === 'PERCENTAGE'
+                                ? `${r.value}%`
+                                : formatINRDisplay(r.value)}
+                              )
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          id="sale-discount-reason"
+                          type="text"
+                          value={discountReason}
+                          onChange={(e) => setDiscountReason(e.target.value)}
+                          placeholder="Discount reason (if required)"
+                          className="w-full rounded-md border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:border-[#EA580C] focus:outline-none"
+                        />
+                        {discountEval && (
+                          <p
+                            className={`text-[11px] ${
+                              discountEval.eligible === false ||
+                              discountEval.blockedReason
+                                ? 'text-[#B91C1C]'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {discountEval.blockedReason
+                              ? discountEval.blockedReason
+                              : `Max allowed: ${formatINRDisplay(
+                                  discountEval.maxAllowedDiscountAmount,
+                                )}`}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* M18: Loyalty Points Redemption */}
+                    {loyaltySettings?.isEnabled && customerId && (
+                      <div className="space-y-1.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <label
+                            htmlFor="sale-loyalty-redeem"
+                            className="flex items-center gap-1 font-semibold text-[#15803D]"
+                          >
+                            <Award className="h-3.5 w-3.5" />
+                            <span>Redeem Loyalty Points</span>
+                          </label>
+                          <span className="tabular-nums font-medium text-[#16A34A]">
+                            Avail: {customerLoyaltyBalance} pts (Max:{' '}
+                            {maxRedeemablePoints})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="sale-loyalty-redeem"
+                            type="number"
+                            min="0"
+                            max={maxRedeemablePoints}
+                            step="1"
+                            value={loyaltyPointsToRedeem}
+                            onChange={(e) =>
+                              setLoyaltyPointsToRedeem(e.target.value)
+                            }
+                            placeholder="0"
+                            className="tabular-nums w-full rounded-md border border-[#BBF7D0] bg-white px-2 py-1 text-right text-xs text-slate-900 focus:border-[#16A34A] focus:outline-none"
+                          />
+                          {loyaltyDiscountCurrency > 0 && (
+                            <span className="tabular-nums shrink-0 text-xs font-semibold text-[#15803D]">
+                              -{formatINRDisplay(loyaltyDiscountCurrency)}
+                            </span>
+                          )}
+                        </div>
+                        {estimatedLoyaltyEarned > 0 && (
+                          <p className="text-[11px] text-[#15803D]">
+                            Estimated points earned on this bill:{' '}
+                            <strong>+{estimatedLoyaltyEarned} pts</strong>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {summary.loyaltyDiscountAmount > 0 && (
+                      <div className="flex items-center justify-between text-[#15803D]">
+                        <span>Loyalty Points Deduction</span>
+                        <span className="tabular-nums font-semibold">
+                          -{formatINRDisplay(summary.loyaltyDiscountAmount)}
+                        </span>
+                      </div>
+                    )}
 
                     {gstType === 'INTER_STATE' ? (
                       <div className="flex items-center justify-between text-slate-600">

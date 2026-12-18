@@ -8,6 +8,7 @@ import { ExpensesModule } from './modules/expenses/expenses.module';
 import { IdentityAccessModule } from './modules/identity-access/identity-access.module';
 import { PartiesModule } from './modules/parties/parties.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { PricingDiscountsLoyaltyModule } from './modules/pricing-discounts-loyalty/pricing-discounts-loyalty.module';
 import { PurchasesModule } from './modules/purchases/purchases.module';
 import { PurchaseReturnsModule } from './modules/purchase-returns/purchase-returns.module';
 import { SalesInvoicingModule } from './modules/sales-invoicing/sales-invoicing.module';
@@ -25,6 +26,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ExpensesModule,
     PartiesModule,
     PaymentsModule,
+    PricingDiscountsLoyaltyModule,
     PurchasesModule,
     PurchaseReturnsModule,
     SalesInvoicingModule,

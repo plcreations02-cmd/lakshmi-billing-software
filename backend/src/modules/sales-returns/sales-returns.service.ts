@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AuditLog,
@@ -16,6 +17,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../identity-access/current-user.decorator';
+import { LoyaltyService } from '../pricing-discounts-loyalty/loyalty.service';
 import {
   determineGstType,
   getIndianFiscalYear,
@@ -549,7 +551,10 @@ function serializeReturnDetail(
 
 @Injectable()
 export class SalesReturnsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly loyaltyService?: LoyaltyService,
+  ) {}
 
   private async verifyBranchOwnership(
     businessId: string,
@@ -778,6 +783,18 @@ export class SalesReturnsService {
         paymentTransactionId,
       },
     });
+
+    if (this.loyaltyService) {
+      await this.loyaltyService.reversePointsForApprovedReturnInTx(tx, {
+        businessId,
+        branchId: existing.branchId,
+        partyId: existing.customerId,
+        salesInvoiceId: existing.originalInvoiceId,
+        salesReturnId: existing.id,
+        returnTotalAmount: existing.totalAmount,
+        actorUserId,
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -1435,6 +1452,18 @@ export class SalesReturnsService {
           cancellationReason: input.reason,
         },
       });
+
+      if (this.loyaltyService && existing.status === 'APPROVED') {
+        await this.loyaltyService.restorePointsForCancelledReturnInTx(tx, {
+          businessId,
+          branchId: existing.branchId,
+          partyId: existing.customerId,
+          salesInvoiceId: existing.originalInvoiceId,
+          salesReturnId: existing.id,
+          reason: input.reason,
+          actorUserId: user.userId,
+        });
+      }
 
       await tx.auditLog.create({
         data: {

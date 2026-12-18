@@ -104,6 +104,9 @@ export interface DraftLineItem {
   availableStock: number;
   quantity: string;
   unitPrice: string;
+  baseUnitPrice?: string;
+  pricingSource?: 'CUSTOMER_PRODUCT' | 'TIER_PRODUCT' | 'TIER_DEFAULT' | 'BASE_PRICE';
+  pricingTierName?: string | null;
   discountAmount: string;
   taxRate: string;
 }
@@ -128,6 +131,7 @@ export interface ComputedDraftSummary {
   cgstAmount: number;
   sgstAmount: number;
   igstAmount: number;
+  loyaltyDiscountAmount: number;
   grandTotal: number;
   effectivePaid: number;
   balanceDue: number;
@@ -151,6 +155,7 @@ export function computeDraftSummary(
   paymentMode: PaymentMode,
   paidAmountStr: string,
   paidAmountTouched: boolean,
+  loyaltyDiscountInput = 0,
 ): ComputedDraftSummary {
   const prelim = items.map((item) => {
     const qty = Math.max(parseNonNegative(item.quantity), 0);
@@ -223,7 +228,11 @@ export function computeDraftSummary(
   const totalDiscount = round2(itemDiscountTotal + cappedInvoiceDiscount);
   const taxableAmount = round2(lines.reduce((s, l) => s + l.taxableAmount, 0));
   const taxAmount = round2(lines.reduce((s, l) => s + l.taxAmount, 0));
-  const grandTotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
+  const rawGrandTotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
+  const loyaltyDiscountAmount = round2(
+    Math.min(Math.max(loyaltyDiscountInput, 0), rawGrandTotal),
+  );
+  const grandTotal = round2(Math.max(0, rawGrandTotal - loyaltyDiscountAmount));
 
   let cgstAmount = 0;
   let sgstAmount = 0;
@@ -266,6 +275,7 @@ export function computeDraftSummary(
     cgstAmount,
     sgstAmount,
     igstAmount,
+    loyaltyDiscountAmount,
     grandTotal,
     effectivePaid,
     balanceDue,

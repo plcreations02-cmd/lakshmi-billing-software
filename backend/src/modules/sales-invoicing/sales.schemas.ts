@@ -120,6 +120,9 @@ export const CreateSalesInvoiceSchema = z.object({
     .min(1, 'At least one invoice item is required'),
   idempotencyKey: OptionalTrimmedString(128),
   creditOverrideReason: z.string().trim().min(3).max(500).optional().nullable(),
+  discountRuleId: OptionalTrimmedString(64),
+  discountReason: OptionalTrimmedString(250),
+  loyaltyPointsToRedeem: z.coerce.number().int().min(0).optional(),
 });
 
 export type CreateSalesInvoiceInput = z.infer<typeof CreateSalesInvoiceSchema>;
@@ -223,6 +226,15 @@ export class CreateSalesInvoiceDto {
     maxLength: 500,
   })
   creditOverrideReason?: string;
+
+  @ApiPropertyOptional({ example: 'clxrule123' })
+  discountRuleId?: string | null;
+
+  @ApiPropertyOptional({ example: 'Festive discount' })
+  discountReason?: string | null;
+
+  @ApiPropertyOptional({ example: 50, default: 0 })
+  loyaltyPointsToRedeem?: number;
 }
 
 export class UpdateSalesInvoiceDto {

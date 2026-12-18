@@ -269,12 +269,19 @@ export function BottomRow({
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
               <Link
                 href="/credit"
                 className="inline-flex items-center gap-1 font-semibold text-[#F97316] hover:text-[#EA580C]"
               >
                 <span>Credit &amp; Aging Summary</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                href="/pricing"
+                className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-[#EA580C]"
+              >
+                <span>Pricing, Discounts &amp; Loyalty</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
               <Link

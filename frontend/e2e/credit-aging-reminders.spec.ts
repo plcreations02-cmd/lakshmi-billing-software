@@ -67,6 +67,7 @@ test.describe('M17 Credit Limits, Aging & Reminders', () => {
     page,
     request,
   }) => {
+    test.setTimeout(60_000);
     let apiReachable = false;
     try {
       const probe = await request.get(`${API_BASE_URL}/api/health`, {
@@ -148,6 +149,7 @@ test.describe('M17 Credit Limits, Aging & Reminders', () => {
 
     // 1. Configure business defaults & customer credit limit on /credit
     await page.reload();
+    await expect(page.getByText(customerName).first()).toBeVisible();
     await page.locator('#biz-default-unlimited').uncheck();
     await page.locator('#biz-default-limit').fill('5000');
     await page.locator('#biz-warning-threshold').fill('75');

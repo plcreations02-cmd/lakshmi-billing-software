@@ -695,6 +695,12 @@ export interface SalesInvoiceDetailRecord {
   paidAmount: string;
   balanceDue: string;
   changeAmount?: string;
+  pricingTierId?: string | null;
+  pricingTierNameSnapshot?: string | null;
+  appliedDiscountRuleId?: string | null;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: string;
+  loyaltyPointsEarned?: number;
   notes: string | null;
   createdByUserId: string | null;
   createdAt: string;
@@ -767,6 +773,9 @@ export interface CreateSalesInvoicePayload {
   paymentMode: PaymentMode;
   paidAmount?: string | null;
   invoiceDiscount?: string;
+  discountRuleId?: string | null;
+  discountReason?: string | null;
+  loyaltyPointsToRedeem?: number | null;
   gstType?: GstType;
   dueDate?: string | null;
   notes?: string | null;
@@ -3149,6 +3158,704 @@ export async function getReminderHistory(
   const qs = query.toString();
   return requestJson<ReminderHistoryResponse>(
     `/api/reminders/history${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+
+// ============================================================================
+// M18: Pricing Tiers, Discounts & Loyalty
+// ============================================================================
+
+export type PricingAdjustmentType =
+  | 'FIXED_PRICE'
+  | 'PERCENTAGE_DISCOUNT'
+  | 'FIXED_DISCOUNT';
+
+export interface TierProductPriceRecord {
+  id: string;
+  businessId: string;
+  tierId: string;
+  productId: string;
+  adjustmentType: PricingAdjustmentType;
+  customPrice: string | null;
+  adjustmentValue: string;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  product?: {
+    id: string;
+    sku: string;
+    name: string;
+    salePrice: string;
+    unit?: string;
+  };
+}
+
+export interface PricingTierRecord {
+  id: string;
+  businessId: string;
+  name: string;
+  description: string | null;
+  adjustmentType: PricingAdjustmentType;
+  adjustmentValue: string;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  isActive: boolean;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+  productPrices?: TierProductPriceRecord[];
+  _count?: {
+    parties?: number;
+    productPrices?: number;
+  };
+}
+
+export interface CreatePricingTierPayload {
+  name: string;
+  description?: string | null;
+  adjustmentType: PricingAdjustmentType;
+  adjustmentValue: string | number;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  isActive?: boolean;
+  isDefault?: boolean;
+}
+
+export interface UpdatePricingTierPayload {
+  name?: string;
+  description?: string | null;
+  adjustmentType?: PricingAdjustmentType;
+  adjustmentValue?: string | number;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  isActive?: boolean;
+  isDefault?: boolean;
+}
+
+export interface UpsertTierProductPricePayload {
+  adjustmentType: PricingAdjustmentType;
+  customPrice?: string | number | null;
+  adjustmentValue?: string | number;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  isActive?: boolean;
+}
+
+export interface CustomerProductPriceRecord {
+  id: string;
+  businessId: string;
+  partyId: string;
+  productId: string;
+  customPrice: string;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertCustomerProductPricePayload {
+  customPrice: string | number;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  isActive?: boolean;
+}
+
+export interface ResolveEffectivePricingPayload {
+  customerId?: string | null;
+  productIds: string[];
+  asOfDate?: string;
+}
+
+export interface ResolvedProductPriceItem {
+  productId: string;
+  basePrice: string;
+  effectivePrice: string;
+  source: 'CUSTOMER_PRODUCT' | 'TIER_PRODUCT' | 'TIER_DEFAULT' | 'BASE_PRICE';
+  tierId?: string | null;
+  tierName?: string | null;
+  discountAmount?: string;
+}
+
+export interface ResolveEffectivePricingResponse {
+  customerId?: string | null;
+  tierId?: string | null;
+  tierName?: string | null;
+  items: ResolvedProductPriceItem[];
+}
+
+export async function listPricingTiers(params?: {
+  isActive?: boolean;
+  search?: string;
+}): Promise<PricingTierRecord[]> {
+  const query = new URLSearchParams();
+  if (params?.isActive !== undefined) {
+    query.set('isActive', String(params.isActive));
+  }
+  if (params?.search?.trim()) {
+    query.set('search', params.search.trim());
+  }
+  const qs = query.toString();
+  const res = await requestJson<
+    PricingTierRecord[] | { items?: PricingTierRecord[] }
+  >(`/api/pricing/tiers${qs ? `?${qs}` : ''}`, { method: 'GET' }, true);
+  return Array.isArray(res) ? res : (res?.items ?? []);
+}
+
+export async function createPricingTier(
+  payload: CreatePricingTierPayload,
+): Promise<PricingTierRecord> {
+  return requestJson<PricingTierRecord>(
+    '/api/pricing/tiers',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function getPricingTier(id: string): Promise<PricingTierRecord> {
+  return requestJson<PricingTierRecord>(
+    `/api/pricing/tiers/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updatePricingTier(
+  id: string,
+  payload: UpdatePricingTierPayload,
+): Promise<PricingTierRecord> {
+  return requestJson<PricingTierRecord>(
+    `/api/pricing/tiers/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function activatePricingTier(id: string): Promise<PricingTierRecord> {
+  return requestJson<PricingTierRecord>(
+    `/api/pricing/tiers/${encodeURIComponent(id)}/activate`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function deactivatePricingTier(id: string): Promise<PricingTierRecord> {
+  return requestJson<PricingTierRecord>(
+    `/api/pricing/tiers/${encodeURIComponent(id)}/deactivate`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function upsertTierProductPrice(
+  tierId: string,
+  productId: string,
+  payload: UpsertTierProductPricePayload,
+): Promise<TierProductPriceRecord> {
+  return requestJson<TierProductPriceRecord>(
+    `/api/pricing/tiers/${encodeURIComponent(tierId)}/products/${encodeURIComponent(productId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function assignCustomerTier(
+  partyId: string,
+  tierId: string | null,
+): Promise<{ partyId: string; pricingTierId: string | null }> {
+  return requestJson<{ partyId: string; pricingTierId: string | null }>(
+    `/api/pricing/customers/${encodeURIComponent(partyId)}/tier`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ pricingTierId: tierId }),
+    },
+    true,
+  );
+}
+
+export async function upsertCustomerProductPrice(
+  partyId: string,
+  productId: string,
+  payload: UpsertCustomerProductPricePayload,
+): Promise<CustomerProductPriceRecord> {
+  return requestJson<CustomerProductPriceRecord>(
+    `/api/pricing/customers/${encodeURIComponent(partyId)}/products/${encodeURIComponent(productId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function resolveEffectivePricing(
+  payload: ResolveEffectivePricingPayload,
+): Promise<ResolveEffectivePricingResponse> {
+  const raw = await requestJson<
+    ResolveEffectivePricingResponse & {
+      tier?: { id: string; name: string } | null;
+      items: Array<{
+        productId: string;
+        basePrice?: string;
+        effectivePrice: string;
+        source: string;
+        tierName?: string | null;
+      }>;
+    }
+  >(
+    '/api/pricing/resolve',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        partyId: (payload as { partyId?: string | null }).partyId ?? payload.customerId ?? null,
+        productIds: payload.productIds,
+      }),
+    },
+    true,
+  );
+  return {
+    ...raw,
+    tierName: raw.tierName ?? raw.tier?.name ?? null,
+  };
+}
+
+// Discounts
+
+export type DiscountScope =
+  | 'PRODUCT'
+  | 'INVOICE'
+  | 'CUSTOMER'
+  | 'TIER'
+  | 'BUSINESS_DEFAULT';
+
+export type DiscountValueType = 'PERCENTAGE' | 'FIXED';
+
+export interface DiscountSettings {
+  id?: string;
+  businessId?: string;
+  defaultDiscountType: DiscountValueType;
+  defaultDiscountValue?: string;
+  minDiscountPercent: string;
+  maxDiscountPercent: string;
+  maxInvoiceDiscountAmount?: string | null;
+  allowManualOverride: boolean;
+  allowStaffDiscounts: boolean;
+  staffMaxDiscountPercent: string;
+  updatedAt?: string;
+}
+
+export interface UpdateDiscountSettingsPayload {
+  defaultDiscountType?: DiscountValueType;
+  defaultDiscountValue?: string | number;
+  minDiscountPercent?: string | number;
+  maxDiscountPercent?: string | number;
+  maxInvoiceDiscountAmount?: string | number | null;
+  allowManualOverride?: boolean;
+  allowStaffDiscounts?: boolean;
+  staffMaxDiscountPercent?: string | number;
+}
+
+export interface DiscountRuleRecord {
+  id: string;
+  businessId: string;
+  name: string;
+  code: string | null;
+  scope: DiscountScope;
+  valueType: DiscountValueType;
+  value: string;
+  minDiscountPercent: string | null;
+  maxDiscountPercent: string | null;
+  maxDiscountAmount: string | null;
+  minOrderAmount: string | null;
+  productId: string | null;
+  partyId: string | null;
+  tierId: string | null;
+  priority: number;
+  stackable: boolean;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  isActive: boolean;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateDiscountRulePayload {
+  name: string;
+  code?: string | null;
+  scope: DiscountScope;
+  valueType: DiscountValueType;
+  value: string | number;
+  minDiscountPercent?: string | number | null;
+  maxDiscountPercent?: string | number | null;
+  maxDiscountAmount?: string | number | null;
+  minOrderAmount?: string | number | null;
+  productId?: string | null;
+  partyId?: string | null;
+  tierId?: string | null;
+  priority?: number;
+  stackable?: boolean;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  isActive?: boolean;
+  reason?: string | null;
+}
+
+export type UpdateDiscountRulePayload = Partial<CreateDiscountRulePayload>;
+
+export interface EvaluateDiscountsPayload {
+  customerId?: string | null;
+  discountRuleId?: string | null;
+  manualInvoiceDiscount?: string | number;
+  discountReason?: string | null;
+  subtotal: string | number;
+  items?: Array<{
+    productId: string;
+    quantity: string | number;
+    unitPrice: string | number;
+    discountAmount?: string | number;
+  }>;
+}
+
+export interface EvaluateDiscountsResponse {
+  eligible: boolean;
+  appliedRule?: DiscountRuleRecord | null;
+  applicableRules?: DiscountRuleRecord[];
+  recommendedInvoiceDiscount: string;
+  maxAllowedDiscountAmount: string;
+  maxAllowedDiscountPercent?: string;
+  effectiveDiscountPercent?: string;
+  reasonRequired?: boolean;
+  warnings?: string[];
+  blockedReason?: string | null;
+}
+
+export async function getDiscountSettings(): Promise<DiscountSettings> {
+  return requestJson<DiscountSettings>(
+    '/api/discounts/settings',
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updateDiscountSettings(
+  payload: UpdateDiscountSettingsPayload,
+): Promise<DiscountSettings> {
+  return requestJson<DiscountSettings>(
+    '/api/discounts/settings',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listDiscountRules(params?: {
+  scope?: DiscountScope;
+  isActive?: boolean;
+  search?: string;
+}): Promise<DiscountRuleRecord[]> {
+  const query = new URLSearchParams();
+  if (params?.scope) query.set('scope', params.scope);
+  if (params?.isActive !== undefined) query.set('isActive', String(params.isActive));
+  if (params?.search?.trim()) query.set('search', params.search.trim());
+  const qs = query.toString();
+  const res = await requestJson<
+    DiscountRuleRecord[] | { items?: DiscountRuleRecord[] }
+  >(`/api/discounts/rules${qs ? `?${qs}` : ''}`, { method: 'GET' }, true);
+  return Array.isArray(res) ? res : (res?.items ?? []);
+}
+
+export async function createDiscountRule(
+  payload: CreateDiscountRulePayload,
+): Promise<DiscountRuleRecord> {
+  return requestJson<DiscountRuleRecord>(
+    '/api/discounts/rules',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function updateDiscountRule(
+  id: string,
+  payload: UpdateDiscountRulePayload,
+): Promise<DiscountRuleRecord> {
+  return requestJson<DiscountRuleRecord>(
+    `/api/discounts/rules/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function activateDiscountRule(
+  id: string,
+): Promise<DiscountRuleRecord> {
+  return requestJson<DiscountRuleRecord>(
+    `/api/discounts/rules/${encodeURIComponent(id)}/activate`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function deactivateDiscountRule(
+  id: string,
+): Promise<DiscountRuleRecord> {
+  return requestJson<DiscountRuleRecord>(
+    `/api/discounts/rules/${encodeURIComponent(id)}/deactivate`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function evaluateDiscounts(
+  payload: EvaluateDiscountsPayload,
+): Promise<EvaluateDiscountsResponse> {
+  const manualAmt =
+    payload.manualInvoiceDiscount !== undefined &&
+    payload.manualInvoiceDiscount !== null &&
+    Number(payload.manualInvoiceDiscount) > 0
+      ? Number(payload.manualInvoiceDiscount).toFixed(2)
+      : null;
+
+  return requestJson<EvaluateDiscountsResponse>(
+    '/api/discounts/evaluate',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        partyId: (payload as { partyId?: string | null }).partyId ?? payload.customerId ?? null,
+        discountRuleId: payload.discountRuleId ?? null,
+        manualDiscountAmount: manualAmt,
+        discountReason: payload.discountReason ?? null,
+        items: (payload.items ?? []).map((i) => ({
+          productId: i.productId,
+          quantity: Number(i.quantity || 0).toFixed(3),
+          unitPrice: Number(i.unitPrice || 0).toFixed(2),
+        })),
+      }),
+    },
+    true,
+  );
+}
+
+// Loyalty
+
+export type LoyaltyEarnTrigger = 'PAID_ONLY' | 'PARTIAL_OR_PAID' | 'ANY_POSTED';
+
+export type LoyaltyTransactionType =
+  | 'EARN'
+  | 'REDEEM'
+  | 'REVERSAL_RETURN'
+  | 'REVERSAL_CANCEL'
+  | 'MANUAL_ADJUST'
+  | 'EXPIRE';
+
+export interface LoyaltySettings {
+  id?: string;
+  businessId?: string;
+  isEnabled: boolean;
+  earnAmountPerPoint: string;
+  pointsPerUnit: number;
+  pointValueInCurrency: string;
+  minRedemptionPoints: number;
+  maxRedemptionPerInvoicePoints: number | null;
+  maxRedemptionPercentOfInvoice?: string | null;
+  pointsExpiryDays: number | null;
+  earnTrigger: LoyaltyEarnTrigger;
+  updatedAt?: string;
+}
+
+export interface UpdateLoyaltySettingsPayload {
+  isEnabled?: boolean;
+  earnAmountPerPoint?: string | number;
+  pointsPerUnit?: number;
+  pointValueInCurrency?: string | number;
+  minRedemptionPoints?: number;
+  maxRedemptionPerInvoicePoints?: number | null;
+  maxRedemptionPercentOfInvoice?: string | number | null;
+  pointsExpiryDays?: number | null;
+  earnTrigger?: LoyaltyEarnTrigger;
+}
+
+export interface LoyaltyCustomerSummary {
+  partyId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  loyaltyPointsBalance: number;
+  pricingTierId: string | null;
+  pricingTierName: string | null;
+  totalEarned?: number;
+  totalRedeemed?: number;
+  lastActivityAt?: string | null;
+}
+
+export interface LoyaltyTransactionRecord {
+  id: string;
+  businessId: string;
+  branchId: string | null;
+  partyId: string;
+  partyName?: string;
+  salesInvoiceId: string | null;
+  invoiceNumber?: string | null;
+  salesReturnId: string | null;
+  type: LoyaltyTransactionType;
+  points: number;
+  balanceAfter: number;
+  monetaryValue: string;
+  reason: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface LoyaltyCustomerDetail {
+  customer: LoyaltyCustomerSummary;
+  settings?: LoyaltySettings;
+  transactions: LoyaltyTransactionRecord[];
+}
+
+export interface AdjustCustomerLoyaltyPayload {
+  pointsDelta: number;
+  reason: string;
+}
+
+export interface LoyaltyReportsSummary {
+  activePricingTiersCount?: number;
+  activeDiscountRulesCount?: number;
+  customersWithTierCount?: number;
+  totalDiscountGivenThisMonth?: string;
+  loyaltyEnabled?: boolean;
+  enrolledCustomersCount?: number;
+  totalOutstandingPoints?: number;
+  totalPointsEarned?: number;
+  totalPointsRedeemed?: number;
+  totalLoyaltyDiscountValue?: string;
+  recentTransactionsCount?: number;
+}
+
+export async function getLoyaltySettings(): Promise<LoyaltySettings> {
+  return requestJson<LoyaltySettings>(
+    '/api/loyalty/settings',
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updateLoyaltySettings(
+  payload: UpdateLoyaltySettingsPayload,
+): Promise<LoyaltySettings> {
+  return requestJson<LoyaltySettings>(
+    '/api/loyalty/settings',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listLoyaltyCustomers(params?: {
+  search?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ items: LoyaltyCustomerSummary[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.search?.trim()) query.set('search', params.search.trim());
+  if (params?.page !== undefined) query.set('page', String(params.page));
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  const res = await requestJson<
+    | Array<LoyaltyCustomerSummary & { id?: string }>
+    | { items?: Array<LoyaltyCustomerSummary & { id?: string }>; total?: number }
+  >(`/api/loyalty/customers${qs ? `?${qs}` : ''}`, { method: 'GET' }, true);
+  const normalize = (
+    list: Array<LoyaltyCustomerSummary & { id?: string }>,
+  ): LoyaltyCustomerSummary[] =>
+    list.map((item) => ({
+      ...item,
+      partyId: item.partyId ?? item.id ?? '',
+    }));
+  if (Array.isArray(res)) {
+    const items = normalize(res);
+    return { items, total: items.length };
+  }
+  const items = normalize(res?.items ?? []);
+  return { items, total: res?.total ?? items.length };
+}
+
+export async function getCustomerLoyaltyDetail(
+  partyId: string,
+): Promise<LoyaltyCustomerDetail> {
+  return requestJson<LoyaltyCustomerDetail>(
+    `/api/loyalty/customers/${encodeURIComponent(partyId)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function listLoyaltyTransactions(params?: {
+  partyId?: string;
+  type?: LoyaltyTransactionType;
+  page?: number;
+  limit?: number;
+}): Promise<{ items: LoyaltyTransactionRecord[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.partyId) query.set('partyId', params.partyId);
+  if (params?.type) query.set('type', params.type);
+  if (params?.page !== undefined) query.set('page', String(params.page));
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  const res = await requestJson<
+    | LoyaltyTransactionRecord[]
+    | { items?: LoyaltyTransactionRecord[]; total?: number }
+  >(`/api/loyalty/transactions${qs ? `?${qs}` : ''}`, { method: 'GET' }, true);
+  if (Array.isArray(res)) {
+    return { items: res, total: res.length };
+  }
+  const items = res?.items ?? [];
+  return { items, total: res?.total ?? items.length };
+}
+
+export async function adjustCustomerLoyalty(
+  partyId: string,
+  payload: AdjustCustomerLoyaltyPayload,
+): Promise<LoyaltyTransactionRecord> {
+  return requestJson<LoyaltyTransactionRecord>(
+    `/api/loyalty/customers/${encodeURIComponent(partyId)}/adjust`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        points: payload.pointsDelta,
+        reason: payload.reason,
+      }),
+    },
+    true,
+  );
+}
+
+export async function getLoyaltyReportsSummary(): Promise<LoyaltyReportsSummary> {
+  return requestJson<LoyaltyReportsSummary>(
+    '/api/loyalty/reports/summary',
     { method: 'GET' },
     true,
   );

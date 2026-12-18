@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  InvoiceStatus,
   PaymentTransaction,
   Prisma,
   SalesInvoice,
@@ -16,6 +17,10 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { hasCreditOverridePermission } from '../credit-aging-reminders/credit-aging.role-guard';
 import { CreditService } from '../credit-aging-reminders/credit.service';
+import { DiscountsService } from '../pricing-discounts-loyalty/discounts.service';
+import { LoyaltyService } from '../pricing-discounts-loyalty/loyalty.service';
+import { validateLoyaltyRedemptionLimits } from '../pricing-discounts-loyalty/pdl.math';
+import { PricingService } from '../pricing-discounts-loyalty/pricing.service';
 import {
   computeSalesInvoiceTotals,
   determineGstType,
@@ -133,6 +138,9 @@ export interface SerializedSalesInvoiceItem {
   description: string | null;
   quantity: string;
   unitPrice: string;
+  baseUnitPrice: string | null;
+  pricingSource: string | null;
+  appliedDiscountRuleId: string | null;
   costPriceSnapshot: string;
   discountAmount: string;
   taxRate: string;
@@ -180,6 +188,14 @@ export interface SerializedSalesInvoiceDetail {
   balanceDue: string;
   changeAmount?: string;
   notes: string | null;
+  pricingTierId: string | null;
+  pricingTierNameSnapshot: string | null;
+  appliedDiscountRuleId: string | null;
+  discountReason: string | null;
+  discountOverrideByUserId: string | null;
+  loyaltyPointsRedeemed: number;
+  loyaltyDiscountAmount: string;
+  loyaltyPointsEarned: number;
   createdByUserId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -334,6 +350,14 @@ function serializeInvoiceDetail(
     paidAmount: formatMoney(invoice.paidAmount),
     balanceDue: formatMoney(balanceDue),
     notes: invoice.notes,
+    pricingTierId: invoice.pricingTierId ?? null,
+    pricingTierNameSnapshot: invoice.pricingTierNameSnapshot ?? null,
+    appliedDiscountRuleId: invoice.appliedDiscountRuleId ?? null,
+    discountReason: invoice.discountReason ?? null,
+    discountOverrideByUserId: invoice.discountOverrideByUserId ?? null,
+    loyaltyPointsRedeemed: invoice.loyaltyPointsRedeemed ?? 0,
+    loyaltyDiscountAmount: formatMoney(invoice.loyaltyDiscountAmount ?? ZERO),
+    loyaltyPointsEarned: invoice.loyaltyPointsEarned ?? 0,
     createdByUserId: invoice.createdByUserId,
     createdAt: invoice.createdAt,
     updatedAt: invoice.updatedAt,
@@ -360,6 +384,12 @@ function serializeInvoiceDetail(
       description: item.description,
       quantity: formatQuantity(item.quantity),
       unitPrice: formatMoney(item.unitPrice),
+      baseUnitPrice:
+        item.baseUnitPrice !== null && item.baseUnitPrice !== undefined
+          ? formatMoney(item.baseUnitPrice)
+          : null,
+      pricingSource: item.pricingSource ?? null,
+      appliedDiscountRuleId: item.appliedDiscountRuleId ?? null,
       costPriceSnapshot: formatMoney(item.costPriceSnapshot),
       discountAmount: formatMoney(item.discountAmount),
       taxRate: formatMoney(item.taxRate),
@@ -451,6 +481,9 @@ export class SalesService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly creditService?: CreditService,
+    @Optional() private readonly pricingService?: PricingService,
+    @Optional() private readonly discountsService?: DiscountsService,
+    @Optional() private readonly loyaltyService?: LoyaltyService,
   ) {}
 
   private async verifyBranchOwnership(
@@ -684,22 +717,189 @@ export class SalesService {
         input.gstType,
       );
 
-      const totals = computeSalesInvoiceTotals({
-        items: input.items.map((item) => {
+      const resolvedPricing = this.pricingService
+        ? await this.pricingService.resolvePricesInTx(
+            tx,
+            businessId,
+            customer.id,
+            uniqueProductIds,
+          )
+        : null;
+      const resolvedPriceMap = new Map(
+        (resolvedPricing?.items ?? []).map((item) => [item.productId, item]),
+      );
+
+      const itemUnitPrices = input.items.map((item) => {
+        const product = productMap.get(item.productId)!;
+        const resolved = resolvedPriceMap.get(item.productId);
+        const baseUnitPrice = resolved
+          ? new Prisma.Decimal(resolved.basePrice)
+          : new Prisma.Decimal(product.salePrice);
+
+        if (item.unitPrice !== undefined && item.unitPrice !== null) {
+          const explicitPrice = new Prisma.Decimal(item.unitPrice);
+          const pricingSource =
+            resolved && explicitPrice.eq(new Prisma.Decimal(resolved.effectivePrice))
+              ? resolved.source
+              : 'MANUAL_OVERRIDE';
+          return {
+            unitPrice: explicitPrice,
+            baseUnitPrice,
+            pricingSource,
+          };
+        }
+
+        if (resolved) {
+          return {
+            unitPrice: new Prisma.Decimal(resolved.effectivePrice),
+            baseUnitPrice,
+            pricingSource: resolved.source,
+          };
+        }
+
+        return {
+          unitPrice: new Prisma.Decimal(product.salePrice),
+          baseUnitPrice,
+          pricingSource: 'BASE_PRICE',
+        };
+      });
+
+      const requestedInvoiceDiscount = new Prisma.Decimal(
+        input.invoiceDiscount ?? '0.00',
+      );
+      let effectiveInvoiceDiscount = input.invoiceDiscount ?? '0.00';
+      let appliedDiscountRuleId: string | null = null;
+      let discountReason: string | null = input.discountReason ?? null;
+      let discountOverrideByUserId: string | null = null;
+
+      if (this.discountsService) {
+        const evaluatedDiscount =
+          await this.discountsService.evaluateDiscountInTx(
+            tx,
+            businessId,
+            actorUserId,
+            {
+              partyId: customer.id,
+              discountRuleId: input.discountRuleId ?? null,
+              manualDiscountAmount: requestedInvoiceDiscount.gt(ZERO)
+                ? requestedInvoiceDiscount.toFixed(2)
+                : null,
+              discountReason: input.discountReason ?? null,
+              items: input.items.map((item, idx) => ({
+                productId: item.productId,
+                quantity: item.quantity,
+                unitPrice: itemUnitPrices[idx].unitPrice.toFixed(2),
+              })),
+            },
+          );
+
+        if (
+          input.discountRuleId ||
+          requestedInvoiceDiscount.gt(ZERO) ||
+          new Prisma.Decimal(evaluatedDiscount.discountAmount).gt(ZERO)
+        ) {
+          effectiveInvoiceDiscount = evaluatedDiscount.discountAmount;
+          appliedDiscountRuleId = evaluatedDiscount.appliedRuleId;
+          discountReason =
+            evaluatedDiscount.discountReason ?? input.discountReason ?? null;
+          discountOverrideByUserId = evaluatedDiscount.discountOverrideByUserId;
+        }
+      }
+
+      const rawTotals = computeSalesInvoiceTotals({
+        items: input.items.map((item, idx) => {
           const product = productMap.get(item.productId)!;
           return {
             quantity: item.quantity,
-            unitPrice: item.unitPrice ?? product.salePrice,
+            unitPrice: itemUnitPrices[idx].unitPrice,
             discountAmount: item.discountAmount ?? '0.00',
             taxRate: item.taxRate ?? product.taxRate,
             costPriceSnapshot: product.purchasePrice,
           };
         }),
-        invoiceDiscount: input.invoiceDiscount ?? '0.00',
+        invoiceDiscount: effectiveInvoiceDiscount,
         taxType,
         paymentMode: input.paymentMode,
         paidAmount: input.paidAmount,
       });
+
+      const loyaltyPointsToRedeem = input.loyaltyPointsToRedeem ?? 0;
+      let loyaltyDiscountAmount = ZERO;
+
+      if (loyaltyPointsToRedeem > 0) {
+        if (!this.loyaltyService) {
+          throw new BadRequestException('Loyalty service is not available');
+        }
+        const loyaltySetting = await tx.loyaltySetting.findUnique({
+          where: { businessId },
+        });
+        const redemptionValidation = validateLoyaltyRedemptionLimits({
+          isEnabled: Boolean(loyaltySetting?.isEnabled),
+          pointsToRedeem: loyaltyPointsToRedeem,
+          availableBalance: customer.loyaltyPointsBalance,
+          minRedemptionPoints: loyaltySetting?.minRedemptionPoints ?? 10,
+          maxRedemptionPerInvoicePoints:
+            loyaltySetting?.maxRedemptionPerInvoicePoints,
+          maxRedemptionPercentOfInvoice:
+            loyaltySetting?.maxRedemptionPercentOfInvoice,
+          pointValueInCurrency:
+            loyaltySetting?.pointValueInCurrency ?? new Prisma.Decimal(1),
+          invoiceTotalBeforeLoyalty: rawTotals.grandTotal,
+        });
+        if (!redemptionValidation.valid) {
+          throw new BadRequestException(redemptionValidation.reason);
+        }
+        loyaltyDiscountAmount = redemptionValidation.discountAmount;
+      }
+
+      const finalGrandTotal = Prisma.Decimal.max(
+        rawTotals.grandTotal.sub(loyaltyDiscountAmount),
+        ZERO,
+      ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      const hasExplicitPaidAmount =
+        input.paidAmount !== undefined && input.paidAmount !== null;
+      let finalEffectivePaid = rawTotals.effectivePaid;
+      let finalChangeAmount = rawTotals.changeAmount;
+
+      if (loyaltyDiscountAmount.gt(ZERO)) {
+        if (input.paymentMode === 'CREDIT' && !hasExplicitPaidAmount) {
+          finalEffectivePaid = ZERO;
+          finalChangeAmount = ZERO;
+        } else if (!hasExplicitPaidAmount) {
+          finalEffectivePaid = finalGrandTotal;
+          finalChangeAmount = ZERO;
+        } else {
+          const tendered = Prisma.Decimal.max(
+            new Prisma.Decimal(input.paidAmount!),
+            ZERO,
+          ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+          finalEffectivePaid = Prisma.Decimal.min(tendered, finalGrandTotal);
+          finalChangeAmount = Prisma.Decimal.max(
+            ZERO,
+            tendered.sub(finalGrandTotal),
+          ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        }
+      }
+
+      const finalBalanceDue = finalGrandTotal
+        .sub(finalEffectivePaid)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      const finalStatus: InvoiceStatus = finalBalanceDue.eq(ZERO)
+        ? 'PAID'
+        : finalEffectivePaid.eq(ZERO)
+          ? 'UNPAID'
+          : 'PARTIAL';
+
+      const totals = {
+        ...rawTotals,
+        grandTotal: finalGrandTotal,
+        effectivePaid: finalEffectivePaid,
+        changeAmount: finalChangeAmount,
+        balanceDue: finalBalanceDue,
+        status: finalStatus,
+      };
 
       const negativeStockFlag = await tx.featureFlag.findUnique({
         where: {
@@ -881,18 +1081,29 @@ export class SalesService {
           totalAmount: totals.grandTotal,
           paidAmount: totals.effectivePaid,
           notes: input.notes ?? null,
+          pricingTierId: resolvedPricing?.tier?.id ?? null,
+          pricingTierNameSnapshot: resolvedPricing?.tier?.name ?? null,
+          appliedDiscountRuleId,
+          discountReason,
+          discountOverrideByUserId,
+          loyaltyPointsRedeemed: loyaltyPointsToRedeem,
+          loyaltyDiscountAmount,
           ...(creditOverrideData ?? {}),
           createdByUserId: actorUserId,
           items: {
             create: input.items.map((item, idx) => {
               const product = productMap.get(item.productId)!;
               const computed = totals.items[idx];
+              const priceMeta = itemUnitPrices[idx];
               return {
                 businessId,
                 productId: product.id,
                 description: item.description ?? product.name,
                 quantity: computed.quantity,
                 unitPrice: computed.unitPrice,
+                baseUnitPrice: priceMeta.baseUnitPrice,
+                pricingSource: priceMeta.pricingSource,
+                appliedDiscountRuleId,
                 costPriceSnapshot: computed.costPriceSnapshot,
                 discountAmount: computed.totalLineDiscount,
                 taxRate: computed.taxRate,
@@ -903,6 +1114,30 @@ export class SalesService {
           },
         },
       });
+
+      if (this.loyaltyService && loyaltyPointsToRedeem > 0) {
+        await this.loyaltyService.redeemPointsInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          partyId: customer.id,
+          salesInvoiceId: createdInvoice.id,
+          points: loyaltyPointsToRedeem,
+          invoiceTotalBeforeLoyalty: rawTotals.grandTotal,
+          actorUserId,
+        });
+      }
+
+      if (this.loyaltyService) {
+        await this.loyaltyService.awardPointsForInvoiceIfEligibleInTx(tx, {
+          businessId,
+          branchId: branch.id,
+          partyId: customer.id,
+          salesInvoiceId: createdInvoice.id,
+          eligibleAmount: totals.grandTotal,
+          invoiceStatus: totals.status,
+          actorUserId,
+        });
+      }
 
       for (const [productId, requestedQty] of requestedQtyByProduct.entries()) {
         const balances = balancesByProduct.get(productId) ?? [];
@@ -1390,6 +1625,17 @@ export class SalesService {
         },
         include: INVOICE_DETAIL_INCLUDE,
       });
+
+      if (this.loyaltyService) {
+        await this.loyaltyService.reversePointsForCancelledInvoiceInTx(tx, {
+          businessId,
+          branchId: existing.branchId,
+          partyId: existing.customerId,
+          salesInvoiceId: existing.id,
+          reason: input.reason,
+          actorUserId,
+        });
+      }
 
       await tx.auditLog.create({
         data: {

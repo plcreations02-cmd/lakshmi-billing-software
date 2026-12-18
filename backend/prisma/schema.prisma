@@ -46,6 +46,13 @@ model Business {
   creditSetting      BusinessCreditSetting?
   reminderSetting    ReminderSetting?
   paymentReminders   PaymentReminder[]
+  pricingTiers       PricingTier[]
+  tierProductPrices  TierProductPrice[]
+  customerProductPrices CustomerProductPrice[]
+  discountSetting    BusinessDiscountSetting?
+  discountRules      DiscountRule[]
+  loyaltySetting     LoyaltySetting?
+  loyaltyTransactions LoyaltyTransaction[]
 }
 
 model Branch {
@@ -70,6 +77,7 @@ model Branch {
   salesReturns      SalesReturn[]
   inventoryMovements InventoryMovement[]
   purchaseReturns   PurchaseReturn[]
+  loyaltyTransactions LoyaltyTransaction[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -145,6 +153,11 @@ model User {
   updatedCreditSettings    BusinessCreditSetting[] @relation("BusinessCreditSettingUpdatedBy")
   updatedReminderSettings  ReminderSetting[] @relation("ReminderSettingUpdatedBy")
   createdPaymentReminders  PaymentReminder[] @relation("PaymentReminderCreatedBy")
+  discountOverriddenInvoices SalesInvoice[] @relation("SalesInvoiceDiscountOverrideBy")
+  updatedDiscountSettings  BusinessDiscountSetting[] @relation("BusinessDiscountSettingUpdatedBy")
+  createdDiscountRules     DiscountRule[] @relation("DiscountRuleCreatedBy")
+  updatedLoyaltySettings   LoyaltySetting[] @relation("LoyaltySettingUpdatedBy")
+  createdLoyaltyTransactions LoyaltyTransaction[] @relation("LoyaltyTransactionCreatedBy")
 
   @@index([businessId])
   @@index([roleId])
@@ -275,6 +288,9 @@ model Party {
   isCreditUnlimited             Boolean   @default(false)
   creditWarningThresholdPercent Decimal?  @db.Decimal(5, 2)
   creditBlockEnabled            Boolean?
+  pricingTierId                 String?
+  pricingTier                   PricingTier? @relation(fields: [pricingTierId], references: [id], onDelete: SetNull)
+  loyaltyPointsBalance          Int       @default(0)
   isActive                      Boolean   @default(true)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -285,9 +301,13 @@ model Party {
   salesReturns        SalesReturn[]
   purchaseReturns     PurchaseReturn[]
   paymentReminders    PaymentReminder[]
+  customerProductPrices CustomerProductPrice[]
+  discountRules       DiscountRule[]
+  loyaltyTransactions LoyaltyTransaction[]
 
   @@index([businessId])
   @@index([branchId])
+  @@index([pricingTierId])
   @@index([businessId, type])
   @@index([businessId, name])
 }
@@ -317,6 +337,9 @@ model Product {
   salesReturnItems  SalesReturnItem[]
   purchaseReturnItems PurchaseReturnItem[]
   inventoryMovements InventoryMovement[]
+  tierProductPrices  TierProductPrice[]
+  customerProductPrices CustomerProductPrice[]
+  discountRules      DiscountRule[]
 
   @@unique([businessId, sku])
   @@index([businessId])
@@ -366,8 +389,18 @@ model SalesInvoice {
   creditOverrideReason   String?
   creditOverrideByUserId String?
   creditOverrideByUser   User?         @relation("SalesInvoiceCreditOverrideBy", fields: [creditOverrideByUserId], references: [id], onDelete: SetNull)
-  creditOverrideAt       DateTime?
-  createdByUserId        String?
+  creditOverrideAt         DateTime?
+  pricingTierId            String?
+  pricingTier              PricingTier?  @relation(fields: [pricingTierId], references: [id], onDelete: SetNull)
+  pricingTierNameSnapshot  String?
+  appliedDiscountRuleId    String?
+  discountReason           String?
+  discountOverrideByUserId String?
+  discountOverrideByUser   User?         @relation("SalesInvoiceDiscountOverrideBy", fields: [discountOverrideByUserId], references: [id], onDelete: SetNull)
+  loyaltyPointsRedeemed    Int           @default(0)
+  loyaltyDiscountAmount    Decimal       @default(0) @db.Decimal(14, 2)
+  loyaltyPointsEarned      Int           @default(0)
+  createdByUserId          String?
   createdByUser          User?         @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
@@ -377,6 +410,7 @@ model SalesInvoice {
   paymentAllocations  PaymentAllocation[]
   salesReturns        SalesReturn[]
   paymentReminders    PaymentReminder[]
+  loyaltyTransactions LoyaltyTransaction[]
 
   @@unique([businessId, invoiceNumber])
   @@index([businessId, issuedAt])
@@ -398,6 +432,9 @@ model SalesInvoiceItem {
   description       String?
   quantity          Decimal      @db.Decimal(14, 3)
   unitPrice         Decimal      @db.Decimal(14, 2)
+  baseUnitPrice     Decimal?     @db.Decimal(14, 2)
+  pricingSource     String?
+  appliedDiscountRuleId String?
   costPriceSnapshot Decimal      @default(0) @db.Decimal(14, 2)
   discountAmount    Decimal      @default(0) @db.Decimal(14, 2)
   taxRate           Decimal      @default(0) @db.Decimal(5, 2)
@@ -638,12 +675,14 @@ model SalesReturn {
   approvedByUser       User?                @relation("SalesReturnApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
   cancelledAt          DateTime?
   cancellationReason   String?
+  loyaltyPointsReversed Int                 @default(0)
   createdByUserId      String?
   createdByUser        User?                @relation("SalesReturnCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
 
   items SalesReturnItem[]
+  loyaltyTransactions LoyaltyTransaction[]
 
   @@unique([businessId, creditNoteNumber])
   @@index([businessId, returnedAt])
@@ -897,4 +936,207 @@ model PaymentReminder {
   @@index([partyId])
   @@index([invoiceId])
   @@index([status])
+}
+
+enum PricingAdjustmentType {
+  FIXED_PRICE
+  PERCENTAGE_DISCOUNT
+  FIXED_DISCOUNT
+}
+
+enum DiscountScope {
+  PRODUCT
+  INVOICE
+  CUSTOMER
+  TIER
+  BUSINESS_DEFAULT
+}
+
+enum DiscountValueType {
+  PERCENTAGE
+  FIXED
+}
+
+enum LoyaltyEarnTrigger {
+  PAID_ONLY
+  PARTIAL_OR_PAID
+  ANY_POSTED
+}
+
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  REVERSAL_RETURN
+  REVERSAL_CANCEL
+  MANUAL_ADJUST
+  EXPIRE
+}
+
+model PricingTier {
+  id              String                @id @default(cuid())
+  businessId      String
+  business        Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  adjustmentType  PricingAdjustmentType @default(PERCENTAGE_DISCOUNT)
+  adjustmentValue Decimal               @default(0) @db.Decimal(14, 2)
+  effectiveFrom   DateTime?
+  effectiveTo     DateTime?
+  isActive        Boolean               @default(true)
+  isDefault       Boolean               @default(false)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  parties       Party[]
+  productPrices TierProductPrice[]
+  discountRules DiscountRule[]
+  salesInvoices SalesInvoice[]
+
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+}
+
+model TierProductPrice {
+  id              String                @id @default(cuid())
+  businessId      String
+  business        Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  tierId          String
+  tier            PricingTier           @relation(fields: [tierId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  adjustmentType  PricingAdjustmentType @default(FIXED_PRICE)
+  customPrice     Decimal?              @db.Decimal(14, 2)
+  adjustmentValue Decimal               @default(0) @db.Decimal(14, 2)
+  effectiveFrom   DateTime?
+  effectiveTo     DateTime?
+  isActive        Boolean               @default(true)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([tierId, productId])
+  @@index([businessId])
+  @@index([productId])
+}
+
+model CustomerProductPrice {
+  id            String    @id @default(cuid())
+  businessId    String
+  business      Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  partyId       String
+  party         Party     @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customPrice   Decimal   @db.Decimal(14, 2)
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([partyId, productId])
+  @@index([businessId])
+  @@index([productId])
+}
+
+model BusinessDiscountSetting {
+  id                        String            @id @default(cuid())
+  businessId                String            @unique
+  business                  Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  defaultDiscountType       DiscountValueType @default(PERCENTAGE)
+  defaultDiscountValue      Decimal           @default(0) @db.Decimal(14, 2)
+  minDiscountPercent        Decimal           @default(0) @db.Decimal(5, 2)
+  maxDiscountPercent        Decimal           @default(50) @db.Decimal(5, 2)
+  maxInvoiceDiscountAmount  Decimal?          @db.Decimal(14, 2)
+  allowManualOverride       Boolean           @default(true)
+  allowStaffDiscounts       Boolean           @default(false)
+  staffMaxDiscountPercent   Decimal           @default(10) @db.Decimal(5, 2)
+  updatedByUserId           String?
+  updatedByUser             User?             @relation("BusinessDiscountSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+}
+
+model DiscountRule {
+  id                 String            @id @default(cuid())
+  businessId         String
+  business           Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name               String
+  code               String?
+  scope              DiscountScope
+  valueType          DiscountValueType
+  value              Decimal           @db.Decimal(14, 2)
+  minDiscountPercent Decimal?          @db.Decimal(5, 2)
+  maxDiscountPercent Decimal?          @db.Decimal(5, 2)
+  maxDiscountAmount  Decimal?          @db.Decimal(14, 2)
+  minOrderAmount     Decimal?          @db.Decimal(14, 2)
+  productId          String?
+  product            Product?          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  partyId            String?
+  party              Party?            @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  tierId             String?
+  tier               PricingTier?      @relation(fields: [tierId], references: [id], onDelete: Cascade)
+  priority           Int               @default(100)
+  stackable          Boolean           @default(false)
+  effectiveFrom      DateTime?
+  effectiveTo        DateTime?
+  isActive           Boolean           @default(true)
+  reason             String?
+  createdByUserId    String?
+  createdByUser      User?             @relation("DiscountRuleCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([businessId, isActive])
+  @@index([businessId, scope])
+  @@index([productId])
+  @@index([partyId])
+  @@index([tierId])
+}
+
+model LoyaltySetting {
+  id                             String             @id @default(cuid())
+  businessId                     String             @unique
+  business                       Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  isEnabled                      Boolean            @default(false)
+  earnAmountPerPoint             Decimal            @default(100) @db.Decimal(14, 2)
+  pointsPerUnit                  Int                @default(1)
+  pointValueInCurrency           Decimal            @default(1) @db.Decimal(14, 4)
+  minRedemptionPoints            Int                @default(10)
+  maxRedemptionPerInvoicePoints  Int?
+  maxRedemptionPercentOfInvoice  Decimal?           @db.Decimal(5, 2)
+  pointsExpiryDays               Int?
+  earnTrigger                    LoyaltyEarnTrigger @default(PAID_ONLY)
+  updatedByUserId                String?
+  updatedByUser                  User?              @relation("LoyaltySettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt                      DateTime           @default(now())
+  updatedAt                      DateTime           @updatedAt
+}
+
+model LoyaltyTransaction {
+  id              String                 @id @default(cuid())
+  businessId      String
+  business        Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId        String?
+  branch          Branch?                @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  partyId         String
+  party           Party                  @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  salesInvoiceId  String?
+  salesInvoice    SalesInvoice?          @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  salesReturnId   String?
+  salesReturn     SalesReturn?           @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
+  type            LoyaltyTransactionType
+  points          Int
+  balanceAfter    Int
+  monetaryValue   Decimal                @default(0) @db.Decimal(14, 2)
+  reason          String?
+  idempotencyKey  String?
+  expiresAt       DateTime?
+  createdByUserId String?
+  createdByUser   User?                  @relation("LoyaltyTransactionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime               @default(now())
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, partyId, createdAt])
+  @@index([salesInvoiceId])
+  @@index([salesReturnId])
 }

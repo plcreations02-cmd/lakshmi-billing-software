@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   InvoiceStatus,
@@ -14,6 +15,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LoyaltyService } from '../pricing-discounts-loyalty/loyalty.service';
 import {
   computeDocumentStatusAfterPayment,
   computePaymentAllocationSummary,
@@ -431,7 +433,10 @@ const PAYMENT_DETAIL_INCLUDE = {
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly loyaltyService?: LoyaltyService,
+  ) {}
 
   private async verifyBranchOwnership(
     businessId: string,
@@ -690,6 +695,18 @@ export class PaymentsService {
               status: newStatus,
             },
           });
+
+          if (this.loyaltyService) {
+            await this.loyaltyService.awardPointsForInvoiceIfEligibleInTx(tx, {
+              businessId,
+              branchId: branch.id,
+              partyId: party.id,
+              salesInvoiceId: invoice.id,
+              eligibleAmount: invoice.totalAmount,
+              invoiceStatus: newStatus,
+              actorUserId,
+            });
+          }
         }
       }
 
