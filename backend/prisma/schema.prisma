@@ -56,6 +56,8 @@ model Business {
   accounts           Account[]
   journalEntries     JournalEntry[]
   journalEntryLines  JournalEntryLine[]
+  gstSetting         GstSetting?
+  gstFilingRecords   GstFilingRecord[]
 }
 
 model Branch {
@@ -82,6 +84,7 @@ model Branch {
   purchaseReturns   PurchaseReturn[]
   loyaltyTransactions LoyaltyTransaction[]
   journalEntries    JournalEntry[]
+  gstFilingRecords  GstFilingRecord[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -165,6 +168,10 @@ model User {
   createdJournalEntries    JournalEntry[] @relation("JournalCreatedBy")
   approvedJournalEntries   JournalEntry[] @relation("JournalApprovedBy")
   postedJournalEntries     JournalEntry[] @relation("JournalPostedBy")
+  updatedGstSettings       GstSetting[] @relation("GstSettingUpdatedBy")
+  reviewedGstFilings       GstFilingRecord[] @relation("GstFilingReviewedBy")
+  filedGstFilings          GstFilingRecord[] @relation("GstFilingFiledBy")
+  reopenedGstFilings       GstFilingRecord[] @relation("GstFilingReopenedBy")
 
   @@index([businessId])
   @@index([roleId])
@@ -330,8 +337,10 @@ model Product {
   unit          String    @default("PCS")
   salePrice     Decimal   @db.Decimal(14, 2)
   purchasePrice Decimal   @default(0) @db.Decimal(14, 2)
-  taxRate       Decimal   @default(0) @db.Decimal(5, 2)
-  stockQty      Decimal   @default(0) @db.Decimal(14, 3)
+  taxRate           Decimal           @default(0) @db.Decimal(5, 2)
+  gstSupplyCategory GstSupplyCategory @default(TAXABLE)
+  cessRate          Decimal           @default(0) @db.Decimal(5, 2)
+  stockQty          Decimal           @default(0) @db.Decimal(14, 3)
   reorderLevel  Decimal   @default(0) @db.Decimal(14, 3)
   expiryDate    DateTime?
   isActive      Boolean   @default(true)
@@ -406,7 +415,11 @@ model SalesInvoice {
   discountOverrideByUser   User?         @relation("SalesInvoiceDiscountOverrideBy", fields: [discountOverrideByUserId], references: [id], onDelete: SetNull)
   loyaltyPointsRedeemed    Int           @default(0)
   loyaltyDiscountAmount    Decimal       @default(0) @db.Decimal(14, 2)
-  loyaltyPointsEarned      Int           @default(0)
+  loyaltyPointsEarned      Int               @default(0)
+  placeOfSupplyStateCode String?
+  isReverseCharge          Boolean           @default(false)
+  isExport                 Boolean           @default(false)
+  gstSupplyCategory        GstSupplyCategory @default(TAXABLE)
   createdByUserId          String?
   createdByUser          User?         @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdAt              DateTime      @default(now())
@@ -475,11 +488,16 @@ model PurchaseBill {
   taxAmount       Decimal       @default(0) @db.Decimal(14, 2)
   totalAmount     Decimal       @db.Decimal(14, 2)
   paidAmount      Decimal       @default(0) @db.Decimal(14, 2)
-  notes           String?
-  createdByUserId String?
-  createdByUser   User?         @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  notes                   String?
+  supplierInvoiceNumber   String?
+  placeOfSupplyStateCode  String?
+  isReverseCharge         Boolean              @default(false)
+  itcEligibility          ItcEligibilityStatus @default(ELIGIBLE)
+  itcIneligibleReason     String?
+  createdByUserId         String?
+  createdByUser           User?                @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
 
   items               PurchaseBillItem[]
   paymentTransactions PaymentTransaction[]
@@ -1269,4 +1287,94 @@ model JournalEntryLine {
 
   @@index([businessId, accountId])
   @@index([journalEntryId])
+}
+
+enum GstRegistrationType {
+  REGULAR
+  COMPOSITION
+  UNREGISTERED
+}
+
+enum GstFilingFrequency {
+  MONTHLY
+  QUARTERLY
+}
+
+enum GstSupplyCategory {
+  TAXABLE
+  NIL_RATED
+  EXEMPT
+  NON_GST
+  ZERO_RATED
+}
+
+enum GstReturnType {
+  GSTR1
+  GSTR3B
+}
+
+enum GstFilingStatus {
+  DRAFT
+  REVIEWED
+  FILED
+  REOPENED
+}
+
+enum ItcEligibilityStatus {
+  ELIGIBLE
+  INELIGIBLE
+  REVERSED
+}
+
+model GstSetting {
+  id                   String              @id @default(cuid())
+  businessId           String              @unique
+  business             Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  gstin                String?
+  legalName            String?
+  tradeName            String?
+  stateCode            String?
+  registrationType     GstRegistrationType @default(REGULAR)
+  filingFrequency      GstFilingFrequency  @default(MONTHLY)
+  defaultPlaceOfSupply String?
+  reverseChargeDefault Boolean             @default(false)
+  compositionRate      Decimal?            @db.Decimal(5, 2)
+  updatedByUserId      String?
+  updatedByUser        User?               @relation("GstSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+}
+
+model GstFilingRecord {
+  id                    String          @id @default(cuid())
+  businessId            String
+  business              Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId              String?
+  branch                Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  returnType            GstReturnType
+  periodKey             String
+  financialYear         String
+  fromDate              DateTime
+  toDate                DateTime
+  status                GstFilingStatus @default(DRAFT)
+  summarySnapshot       Json?
+  acknowledgementNumber String?
+  reviewedAt            DateTime?
+  reviewedByUserId      String?
+  reviewedByUser        User?           @relation("GstFilingReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  filedAt               DateTime?
+  filedByUserId         String?
+  filedByUser           User?           @relation("GstFilingFiledBy", fields: [filedByUserId], references: [id], onDelete: SetNull)
+  reopenedAt            DateTime?
+  reopenReason          String?
+  reopenedByUserId      String?
+  reopenedByUser        User?           @relation("GstFilingReopenedBy", fields: [reopenedByUserId], references: [id], onDelete: SetNull)
+  notes                 String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  @@unique([businessId, returnType, periodKey])
+  @@index([businessId, financialYear])
+  @@index([businessId, status])
+  @@index([branchId])
 }

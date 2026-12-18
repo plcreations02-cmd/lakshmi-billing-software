@@ -6,6 +6,7 @@ import { CatalogInventoryModule } from './modules/catalog-inventory/catalog-inve
 import { CreditAgingRemindersModule } from './modules/credit-aging-reminders/credit-aging-reminders.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ExpensesModule } from './modules/expenses/expenses.module';
+import { GstReportsModule } from './modules/gst-reports/gst-reports.module';
 import { IdentityAccessModule } from './modules/identity-access/identity-access.module';
 import { PartiesModule } from './modules/parties/parties.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -26,6 +27,7 @@ import { PrismaModule } from './prisma/prisma.module';
     CreditAgingRemindersModule,
     DashboardModule,
     ExpensesModule,
+    GstReportsModule,
     PartiesModule,
     PaymentsModule,
     PricingDiscountsLoyaltyModule,

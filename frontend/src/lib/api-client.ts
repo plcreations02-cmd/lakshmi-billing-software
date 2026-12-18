@@ -4440,3 +4440,890 @@ export async function getBalanceSheet(params?: {
     difference: raw.difference ?? '0.00',
   };
 }
+
+// ── M20 GST Reports (GSTR-1 & GSTR-3B) ─────────────────────────────────────
+
+export type GstRegistrationType = 'REGULAR' | 'COMPOSITION' | 'UNREGISTERED';
+export type GstFilingFrequency = 'MONTHLY' | 'QUARTERLY';
+export type GstReturnType = 'GSTR1' | 'GSTR3B';
+export type GstFilingStatus = 'DRAFT' | 'REVIEWED' | 'FILED' | 'REOPENED';
+export type GstExportFormat = 'xlsx' | 'csv';
+
+export interface GstSettings {
+  id?: string;
+  businessId?: string;
+  gstin: string | null;
+  legalName: string | null;
+  tradeName: string | null;
+  stateCode: string | null;
+  registrationType: GstRegistrationType;
+  filingFrequency: GstFilingFrequency;
+  defaultPlaceOfSupply: string | null;
+  reverseChargeDefault: boolean;
+  compositionRate: string | number | null;
+  updatedAt?: string;
+}
+
+export interface UpdateGstSettingsPayload {
+  gstin?: string | null;
+  legalName?: string | null;
+  tradeName?: string | null;
+  stateCode?: string | null;
+  registrationType?: GstRegistrationType;
+  filingFrequency?: GstFilingFrequency;
+  defaultPlaceOfSupply?: string | null;
+  reverseChargeDefault?: boolean;
+  compositionRate?: string | number | null;
+}
+
+export interface GstTaxBreakup {
+  igst: string;
+  cgst: string;
+  sgst: string;
+  cess?: string;
+  total?: string;
+}
+
+export interface GstTaxAmounts extends GstTaxBreakup {
+  taxableValue: string;
+}
+
+export interface Gstr1B2bRow {
+  invoiceId?: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  customerId?: string;
+  customerName: string;
+  customerGstin: string;
+  placeOfSupply?: string;
+  reverseCharge?: boolean;
+  invoiceType?: string;
+  taxRate?: string | number;
+  taxableValue: string;
+  igst: string;
+  cgst: string;
+  sgst: string;
+  cess?: string;
+  totalValue: string;
+}
+
+export interface Gstr1B2cLargeRow {
+  invoiceId?: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  customerName?: string;
+  placeOfSupply: string;
+  taxRate?: string | number;
+  taxableValue: string;
+  igst: string;
+  cgst?: string;
+  sgst?: string;
+  cess?: string;
+  totalValue: string;
+}
+
+export interface Gstr1B2cOthersRow {
+  placeOfSupply: string;
+  supplyType?: string;
+  taxRate: string | number;
+  taxableValue: string;
+  igst: string;
+  cgst: string;
+  sgst: string;
+  cess?: string;
+  totalValue?: string;
+  invoiceCount?: number;
+}
+
+export interface Gstr1CdnrRow {
+  returnId?: string;
+  returnNumber: string;
+  returnDate: string;
+  originalInvoiceId?: string;
+  originalInvoiceNumber?: string;
+  originalInvoiceDate?: string;
+  customerName: string;
+  customerGstin?: string | null;
+  noteType?: string;
+  placeOfSupply?: string;
+  taxableValue: string;
+  igst: string;
+  cgst: string;
+  sgst: string;
+  cess?: string;
+  totalValue: string;
+}
+
+export interface Gstr1ExportRow {
+  invoiceId?: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  exportType?: string;
+  portCode?: string;
+  shippingBillNumber?: string;
+  shippingBillDate?: string;
+  taxableValue: string;
+  igst: string;
+  cess?: string;
+  totalValue: string;
+}
+
+export interface Gstr1NilExemptBucket {
+  intraState?: string;
+  interState?: string;
+  total: string;
+}
+
+export interface Gstr1NilExemptSummary {
+  nilRated: Gstr1NilExemptBucket;
+  exempt: Gstr1NilExemptBucket;
+  nonGst: Gstr1NilExemptBucket;
+}
+
+export interface Gstr1HsnRow {
+  hsnCode: string;
+  description?: string;
+  uqc?: string;
+  totalQuantity: string | number;
+  totalValue: string;
+  taxableValue: string;
+  igst: string;
+  cgst: string;
+  sgst: string;
+  cess?: string;
+  taxRate?: string | number;
+}
+
+export interface Gstr1DocumentSummaryRow {
+  documentType: string;
+  srNoFrom?: string;
+  srNoTo?: string;
+  totalIssued: number;
+  cancelled: number;
+  netIssued: number;
+}
+
+export interface GstFilingRecord {
+  id: string;
+  businessId?: string;
+  branchId?: string | null;
+  returnType: GstReturnType;
+  periodKey: string;
+  financialYear: string;
+  fromDate: string;
+  toDate: string;
+  status: GstFilingStatus;
+  acknowledgementNumber?: string | null;
+  reviewedAt?: string | null;
+  reviewedByUserId?: string | null;
+  filedAt?: string | null;
+  filedByUserId?: string | null;
+  reopenedAt?: string | null;
+  reopenReason?: string | null;
+  notes?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Gstr1Report {
+  periodKey: string;
+  fromDate: string;
+  toDate: string;
+  branchId?: string | null;
+  gstin?: string | null;
+  legalName?: string | null;
+  summary: {
+    totalTaxableValue: string;
+    totalIgst: string;
+    totalCgst: string;
+    totalSgst: string;
+    totalCess: string;
+    totalTax: string;
+    totalInvoiceValue: string;
+    invoiceCount: number;
+    creditNoteCount: number;
+  };
+  b2b: Gstr1B2bRow[];
+  b2cLarge: Gstr1B2cLargeRow[];
+  b2cOthers: Gstr1B2cOthersRow[];
+  cdnr: Gstr1CdnrRow[];
+  exports: Gstr1ExportRow[];
+  nilExemptNonGst: Gstr1NilExemptSummary;
+  hsnSummary: Gstr1HsnRow[];
+  documentSummary: Gstr1DocumentSummaryRow[];
+  filingStatus?: GstFilingRecord | null;
+}
+
+export interface Gstr3bTable32Row {
+  placeOfSupply: string;
+  unregisteredTaxable: string;
+  unregisteredIgst: string;
+  compositionTaxable: string;
+  compositionIgst: string;
+  uinTaxable: string;
+  uinIgst: string;
+}
+
+export interface Gstr3bReport {
+  periodKey: string;
+  fromDate: string;
+  toDate: string;
+  branchId?: string | null;
+  gstin?: string | null;
+  legalName?: string | null;
+  table3_1: {
+    outwardTaxable: GstTaxAmounts;
+    outwardZeroRated: GstTaxAmounts;
+    outwardNilExempt: GstTaxAmounts;
+    inwardRcm: GstTaxAmounts;
+    nonGstOutward: GstTaxAmounts;
+  };
+  table3_1_1?: {
+    ecoSection9_5?: GstTaxAmounts;
+    registeredThroughEco?: GstTaxAmounts;
+  };
+  table3_2: Gstr3bTable32Row[];
+  table4: {
+    itcAvailable: {
+      importGoods: GstTaxBreakup;
+      importServices: GstTaxBreakup;
+      inwardRcm: GstTaxBreakup;
+      inwardIsd: GstTaxBreakup;
+      allOtherItc: GstTaxBreakup;
+      total: GstTaxBreakup;
+    };
+    itcReversed: {
+      rule42_43: GstTaxBreakup;
+      others: GstTaxBreakup;
+      total: GstTaxBreakup;
+    };
+    netItcAvailable: GstTaxBreakup;
+    ineligibleItc: {
+      section17_5: GstTaxBreakup;
+      others: GstTaxBreakup;
+      total: GstTaxBreakup;
+    };
+  };
+  table5: {
+    compositionExemptNil: { interState: string; intraState: string };
+    nonGstInward: { interState: string; intraState: string };
+  };
+  table6: {
+    outputTaxLiability: GstTaxBreakup;
+    itcUtilised: GstTaxBreakup;
+    reverseChargePayable: GstTaxBreakup;
+    netCashPayable: GstTaxBreakup;
+    totalCashPayable: string;
+  };
+  filingStatus?: GstFilingRecord | null;
+}
+
+export interface GstReconciliationCheck {
+  key: string;
+  title: string;
+  sourceLabel: string;
+  targetLabel: string;
+  sourceAmount: string;
+  targetAmount: string;
+  difference: string;
+  matched: boolean;
+  details?: string;
+}
+
+export interface GstReconciliationReport {
+  periodKey: string;
+  fromDate: string;
+  toDate: string;
+  branchId?: string | null;
+  isReconciled: boolean;
+  status: 'MATCHED' | 'MISMATCH' | 'WARNING' | string;
+  checks?: GstReconciliationCheck[];
+  gstr1VsGstr3b?: {
+    gstr1Taxable: string;
+    gstr3bTaxable: string;
+    taxableDiff: string;
+    gstr1Tax: string;
+    gstr3bTax: string;
+    taxDiff: string;
+    matched: boolean;
+  };
+  gstr1VsSales?: {
+    gstr1Total: string;
+    salesNetTotal: string;
+    difference: string;
+    matched: boolean;
+  };
+  gstr3bItcVsPurchases?: {
+    gstr3bItc: string;
+    purchaseNetItc: string;
+    difference: string;
+    matched: boolean;
+  };
+  gstVsLedger?: {
+    outputGstReport: string;
+    outputGstLedger: string;
+    outputDiff: string;
+    inputItcReport: string;
+    inputItcLedger: string;
+    inputDiff: string;
+    matched: boolean;
+  };
+}
+
+export interface GstReportQueryParams {
+  periodKey: string;
+  branchId?: string;
+}
+
+function buildGstQueryString(params: GstReportQueryParams): string {
+  const query = new URLSearchParams();
+  query.set('periodKey', params.periodKey);
+  if (params.branchId) {
+    query.set('branchId', params.branchId);
+  }
+  return query.toString();
+}
+
+async function downloadBinaryWithAuth(
+  path: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const token = getAccessToken();
+  if (!token) {
+    throw new ApiClientError('Authentication required', 401, 'UNAUTHORIZED');
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    let errMsg = `Export failed (${res.status})`;
+    try {
+      const payload = (await res.json()) as ApiEnvelope<unknown>;
+      errMsg =
+        payload?.error?.message ||
+        (Array.isArray(payload?.message) ? payload.message.join(', ') : payload?.message) ||
+        errMsg;
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw new ApiClientError(errMsg, res.status, res.status === 401 ? 'UNAUTHORIZED' : 'API_ERROR');
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') ?? '';
+  const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i.exec(disposition);
+  const filename = filenameMatch?.[1] ? decodeURIComponent(filenameMatch[1]) : fallbackFilename;
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const objectUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+  }
+}
+
+export async function getGstSettings(): Promise<GstSettings> {
+  return requestJson<GstSettings>('/api/gst/settings', { method: 'GET' }, true);
+}
+
+export async function updateGstSettings(
+  payload: UpdateGstSettingsPayload,
+): Promise<GstSettings> {
+  return requestJson<GstSettings>(
+    '/api/gst/settings',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+function toStrMoney(val: unknown): string {
+  if (typeof val === 'string' && val.trim() !== '') return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return val.toFixed(2);
+  return '0.00';
+}
+
+function normalizeBreakup(raw: any): GstTaxBreakup {
+  return {
+    igst: toStrMoney(raw?.igst ?? raw?.igstAmount),
+    cgst: toStrMoney(raw?.cgst ?? raw?.cgstAmount),
+    sgst: toStrMoney(raw?.sgst ?? raw?.sgstAmount),
+    cess: toStrMoney(raw?.cess ?? raw?.cessAmount),
+    total: toStrMoney(raw?.total ?? raw?.totalTax),
+  };
+}
+
+function normalizeTaxAmounts(raw: any): GstTaxAmounts {
+  return {
+    taxableValue: toStrMoney(raw?.taxableValue),
+    ...normalizeBreakup(raw),
+  };
+}
+
+function normalizeGstr1Report(raw: any): Gstr1Report {
+  if (raw && Array.isArray(raw.b2b) && raw.summary?.totalTaxableValue !== undefined) {
+    return raw as Gstr1Report;
+  }
+  const sections = raw?.sections ?? {};
+  const net = raw?.summary?.netOutward ?? raw?.summary?.grossOutward ?? raw?.summary ?? {};
+
+  const mapInvoiceRow = (row: any) => ({
+    invoiceId: row?.invoiceId,
+    invoiceNumber: String(row?.invoiceNumber ?? ''),
+    invoiceDate: String(row?.invoiceDate ?? row?.issuedAt ?? ''),
+    customerName: String(row?.customerName ?? ''),
+    customerGstin: row?.customerGstin ?? null,
+    placeOfSupply: String(row?.placeOfSupply ?? row?.placeOfSupplyStateCode ?? '—'),
+    taxRate: row?.taxRate !== undefined ? Number(row.taxRate) : undefined,
+    taxableValue: toStrMoney(row?.taxableValue),
+    igst: toStrMoney(row?.igst ?? row?.igstAmount),
+    cgst: toStrMoney(row?.cgst ?? row?.cgstAmount),
+    sgst: toStrMoney(row?.sgst ?? row?.sgstAmount),
+    cess: toStrMoney(row?.cess ?? row?.cessAmount),
+    totalValue: toStrMoney(row?.totalValue ?? row?.totalAmount),
+  });
+
+  const b2cOthersRaw = Array.isArray(sections.b2cOthers)
+    ? sections.b2cOthers
+    : Array.isArray(sections.b2cOthers?.summary)
+      ? sections.b2cOthers.summary
+      : [];
+
+  const nilRaw = sections.nilExemptNonGst;
+  const findNilRow = (cat: string) =>
+    Array.isArray(nilRaw)
+      ? nilRaw.find((r: any) => r?.supplyCategory === cat)
+      : undefined;
+  const makeNilBucket = (cat: string, fallback: any) => {
+    if (fallback && !Array.isArray(nilRaw)) {
+      return {
+        intraState: toStrMoney(fallback.intraState),
+        interState: toStrMoney(fallback.interState),
+        total: toStrMoney(fallback.total),
+      };
+    }
+    const row = findNilRow(cat);
+    const total = toStrMoney(row?.taxableValue ?? row?.totalAmount);
+    return { intraState: total, interState: '0.00', total };
+  };
+
+  return {
+    periodKey: String(raw?.period?.periodKey ?? raw?.periodKey ?? ''),
+    fromDate: String(raw?.period?.fromDate ?? raw?.fromDate ?? ''),
+    toDate: String(raw?.period?.toDate ?? raw?.toDate ?? ''),
+    branchId: raw?.period?.branchId ?? raw?.branchId ?? null,
+    summary: {
+      totalTaxableValue: toStrMoney(net.taxableValue ?? net.totalTaxableValue),
+      totalIgst: toStrMoney(net.igstAmount ?? net.totalIgst),
+      totalCgst: toStrMoney(net.cgstAmount ?? net.totalCgst),
+      totalSgst: toStrMoney(net.sgstAmount ?? net.totalSgst),
+      totalCess: toStrMoney(net.cessAmount ?? net.totalCess),
+      totalTax: toStrMoney(net.totalTax),
+      totalInvoiceValue: toStrMoney(net.totalAmount ?? net.totalInvoiceValue),
+      invoiceCount: Number(raw?.summary?.invoiceCount ?? 0),
+      creditNoteCount: Number(raw?.summary?.creditNoteCount ?? 0),
+    },
+    b2b: (Array.isArray(sections.b2b) ? sections.b2b : []).map(mapInvoiceRow),
+    b2cLarge: (Array.isArray(sections.b2cLarge) ? sections.b2cLarge : []).map(mapInvoiceRow),
+    b2cOthers: b2cOthersRaw.map((row: any) => ({
+      placeOfSupply: String(row?.placeOfSupply ?? row?.placeOfSupplyStateCode ?? '—'),
+      taxRate: Number(row?.taxRate ?? 0),
+      taxableValue: toStrMoney(row?.taxableValue),
+      igst: toStrMoney(row?.igst ?? row?.igstAmount),
+      cgst: toStrMoney(row?.cgst ?? row?.cgstAmount),
+      sgst: toStrMoney(row?.sgst ?? row?.sgstAmount),
+      cess: toStrMoney(row?.cess ?? row?.cessAmount),
+    })),
+    cdnr: [...(Array.isArray(sections.cdnr) ? sections.cdnr : []), ...(Array.isArray(sections.cdnur) ? sections.cdnur : [])].map((row: any) => ({
+      returnId: row?.returnId ?? row?.salesReturnId,
+      returnNumber: String(row?.returnNumber ?? row?.creditNoteNumber ?? ''),
+      returnDate: String(row?.returnDate ?? row?.returnedAt ?? ''),
+      customerName: String(row?.customerName ?? ''),
+      customerGstin: row?.customerGstin ?? null,
+      noteType: String(row?.noteType ?? 'CREDIT'),
+      originalInvoiceNumber: row?.originalInvoiceNumber ?? null,
+      taxableValue: toStrMoney(row?.taxableValue),
+      igst: toStrMoney(row?.igst ?? row?.igstAmount),
+      cgst: toStrMoney(row?.cgst ?? row?.cgstAmount),
+      sgst: toStrMoney(row?.sgst ?? row?.sgstAmount),
+      totalValue: toStrMoney(row?.totalValue ?? row?.totalAmount),
+    })),
+    exports: (Array.isArray(sections.exports) ? sections.exports : []).map((row: any) => ({
+      ...mapInvoiceRow(row),
+      exportType: row?.exportType ?? 'WPAY',
+    })),
+    nilExemptNonGst: {
+      nilRated: makeNilBucket('NIL_RATED', nilRaw?.nilRated),
+      exempt: makeNilBucket('EXEMPT', nilRaw?.exempt),
+      nonGst: makeNilBucket('NON_GST', nilRaw?.nonGst),
+    },
+    hsnSummary: (Array.isArray(sections.hsnSummary) ? sections.hsnSummary : []).map((row: any) => ({
+      hsnCode: String(row?.hsnCode ?? ''),
+      description: String(row?.description ?? ''),
+      uqc: String(row?.uqc ?? 'PCS'),
+      totalQuantity: String(row?.totalQuantity ?? '0'),
+      taxableValue: toStrMoney(row?.taxableValue),
+      igst: toStrMoney(row?.igst ?? row?.igstAmount),
+      cgst: toStrMoney(row?.cgst ?? row?.cgstAmount),
+      sgst: toStrMoney(row?.sgst ?? row?.sgstAmount),
+      cess: toStrMoney(row?.cess ?? row?.cessAmount),
+      totalValue: toStrMoney(row?.totalValue),
+    })),
+    documentSummary: (Array.isArray(sections.documentSummary) ? sections.documentSummary : []).map((row: any) => ({
+      documentType: String(row?.documentType ?? ''),
+      srNoFrom: row?.srNoFrom ?? row?.fromNumber ?? null,
+      srNoTo: row?.srNoTo ?? row?.toNumber ?? null,
+      totalIssued: Number(row?.totalIssued ?? 0),
+      cancelled: Number(row?.cancelled ?? 0),
+      netIssued: Number(row?.netIssued ?? 0),
+    })),
+    filingStatus: raw?.filing ?? raw?.filingStatus ?? null,
+  };
+}
+
+export async function getGstr1Report(
+  params: GstReportQueryParams,
+): Promise<Gstr1Report> {
+  const qs = buildGstQueryString(params);
+  const raw = await requestJson<any>(`/api/gst/gstr1?${qs}`, { method: 'GET' }, true);
+  return normalizeGstr1Report(raw);
+}
+
+export async function downloadGstr1Export(
+  params: GstReportQueryParams & { format: GstExportFormat },
+): Promise<void> {
+  const query = new URLSearchParams();
+  query.set('periodKey', params.periodKey);
+  query.set('format', params.format);
+  if (params.branchId) {
+    query.set('branchId', params.branchId);
+  }
+  await downloadBinaryWithAuth(
+    `/api/gst/gstr1/export?${query.toString()}`,
+    `GSTR-1_${params.periodKey}.${params.format}`,
+  );
+}
+
+function normalizeGstr3bReport(raw: any): Gstr3bReport {
+  if (raw && Array.isArray(raw.table3_2) && raw.table3_1?.inwardRcm) {
+    return raw as Gstr3bReport;
+  }
+  const t31 = raw?.table3_1 ?? {};
+  const t311 = raw?.table3_1_1 ?? {};
+  const t32Raw = Array.isArray(raw?.table3_2)
+    ? raw.table3_2
+    : Array.isArray(raw?.table3_2?.unregisteredInterState)
+      ? raw.table3_2.unregisteredInterState
+      : [];
+  const t4 = raw?.table4 ?? {};
+  const t4a = t4.itcAvailable ?? {};
+  const t4b = t4.itcReversed ?? {};
+  const t4d = t4.ineligibleItc ?? {};
+  const t4dSummary = t4d.summary ?? t4d;
+  const t5 = raw?.table5 ?? {};
+  const t6 = raw?.table6 ?? {};
+
+  const zeroBreakup = (): GstTaxBreakup => normalizeBreakup({});
+  const netItc = normalizeBreakup(t4.netItcAvailable);
+  const outputLiability = normalizeBreakup(t6.outputTaxLiability ?? t6.liability);
+  const itcUtilised = normalizeBreakup(t6.itcUtilised ?? t6.paidThroughItc);
+  const rcmPayable = normalizeBreakup(t6.reverseChargePayable);
+  const netCash = normalizeBreakup(t6.netCashPayable ?? t6.cashPayable);
+
+  return {
+    periodKey: String(raw?.period?.periodKey ?? raw?.periodKey ?? ''),
+    fromDate: String(raw?.period?.fromDate ?? raw?.fromDate ?? ''),
+    toDate: String(raw?.period?.toDate ?? raw?.toDate ?? ''),
+    branchId: raw?.period?.branchId ?? raw?.branchId ?? null,
+    table3_1: {
+      outwardTaxable: normalizeTaxAmounts(t31.outwardTaxable),
+      outwardZeroRated: normalizeTaxAmounts(t31.outwardZeroRated),
+      outwardNilExempt: normalizeTaxAmounts(t31.outwardNilExempt),
+      inwardRcm: normalizeTaxAmounts(t31.inwardRcm ?? t31.inwardReverseCharge),
+      nonGstOutward: normalizeTaxAmounts(t31.nonGstOutward),
+    },
+    table3_1_1: {
+      ecoSection9_5: normalizeTaxAmounts(t311.ecoSection9_5),
+      registeredThroughEco: normalizeTaxAmounts(t311.registeredThroughEco),
+    },
+    table3_2: t32Raw.map((row: any) => ({
+      placeOfSupply: String(row?.placeOfSupply ?? row?.placeOfSupplyStateCode ?? '—'),
+      unregisteredTaxable: toStrMoney(row?.unregisteredTaxable ?? row?.taxableValue),
+      unregisteredIgst: toStrMoney(row?.unregisteredIgst ?? row?.igstAmount),
+      compositionTaxable: toStrMoney(row?.compositionTaxable),
+      compositionIgst: toStrMoney(row?.compositionIgst),
+      uinTaxable: toStrMoney(row?.uinTaxable),
+      uinIgst: toStrMoney(row?.uinIgst),
+    })),
+    table4: {
+      itcAvailable: {
+        importGoods: normalizeBreakup(t4a.importGoods),
+        importServices: normalizeBreakup(t4a.importServices),
+        inwardRcm: normalizeBreakup(t4a.inwardRcm ?? t4a.inwardReverseCharge),
+        inwardIsd: normalizeBreakup(t4a.inwardIsd),
+        allOtherItc: normalizeBreakup(t4a.allOtherItc),
+        total: normalizeBreakup(t4a.total ?? t4.netItcAvailable),
+      },
+      itcReversed: {
+        rule42_43: normalizeBreakup(t4b.rule42_43),
+        others: normalizeBreakup(t4b.others ?? (t4b.igstAmount !== undefined ? t4b : undefined)),
+        total: normalizeBreakup(t4b.total ?? (t4b.igstAmount !== undefined ? t4b : undefined)),
+      },
+      netItcAvailable: netItc,
+      ineligibleItc: {
+        section17_5: t4d.section17_5 ? normalizeBreakup(t4d.section17_5) : zeroBreakup(),
+        others: normalizeBreakup(t4d.others ?? t4dSummary),
+        total: normalizeBreakup(t4d.total ?? t4dSummary),
+      },
+    },
+    table5: {
+      compositionExemptNil: {
+        interState: toStrMoney(t5.compositionExemptNil?.interState ?? t5.exemptNil?.interState),
+        intraState: toStrMoney(t5.compositionExemptNil?.intraState ?? t5.exemptNil?.intraState),
+      },
+      nonGstInward: {
+        interState: toStrMoney(t5.nonGstInward?.interState ?? t5.nonGst?.interState),
+        intraState: toStrMoney(t5.nonGstInward?.intraState ?? t5.nonGst?.intraState),
+      },
+    },
+    table6: {
+      outputTaxLiability: outputLiability,
+      itcUtilised,
+      reverseChargePayable: rcmPayable,
+      netCashPayable: netCash,
+      totalCashPayable: toStrMoney(t6.totalCashPayable ?? t6.cashPayable?.totalTax),
+    },
+    filingStatus: raw?.filing ?? raw?.filingStatus ?? null,
+  };
+}
+
+export async function getGstr3bReport(
+  params: GstReportQueryParams,
+): Promise<Gstr3bReport> {
+  const qs = buildGstQueryString(params);
+  const raw = await requestJson<any>(`/api/gst/gstr3b?${qs}`, { method: 'GET' }, true);
+  return normalizeGstr3bReport(raw);
+}
+
+export async function downloadGstr3bExport(
+  params: GstReportQueryParams & { format: GstExportFormat },
+): Promise<void> {
+  const query = new URLSearchParams();
+  query.set('periodKey', params.periodKey);
+  query.set('format', params.format);
+  if (params.branchId) {
+    query.set('branchId', params.branchId);
+  }
+  await downloadBinaryWithAuth(
+    `/api/gst/gstr3b/export?${query.toString()}`,
+    `GSTR-3B_${params.periodKey}.${params.format}`,
+  );
+}
+
+function resolveMatched(obj: any, diff: string): boolean {
+  if (typeof obj?.matched === 'boolean') return obj.matched;
+  if (typeof obj?.isMatched === 'boolean') return obj.isMatched;
+  if (typeof obj?.status === 'string') return obj.status === 'MATCHED';
+  return Math.abs(Number(diff)) < 0.01;
+}
+
+function normalizeGstReconciliationReport(raw: any): GstReconciliationReport {
+  if (raw && Array.isArray(raw.checks)) {
+    return raw as GstReconciliationReport;
+  }
+  const checks: GstReconciliationCheck[] = [];
+
+  const g13b = raw?.gstr1VsGstr3bOutward ?? raw?.gstr1VsGstr3b;
+  if (g13b) {
+    const taxableDiff = toStrMoney(g13b.taxableDifference ?? g13b.taxableDiff);
+    const taxDiff = toStrMoney(g13b.taxDifference ?? g13b.taxDiff);
+    checks.push({
+      key: 'gstr1-vs-gstr3b-taxable',
+      title: 'GSTR-1 vs GSTR-3B (Outward Taxable Value)',
+      sourceLabel: 'GSTR-1 Net Taxable',
+      targetLabel: 'GSTR-3B Table 3.1(a+b+c+e)',
+      sourceAmount: toStrMoney(g13b.gstr1TaxableValue ?? g13b.gstr1Taxable),
+      targetAmount: toStrMoney(g13b.gstr3bTaxableValue ?? g13b.gstr3bTaxable),
+      difference: taxableDiff,
+      matched: resolveMatched(g13b, taxableDiff),
+    });
+    checks.push({
+      key: 'gstr1-vs-gstr3b-tax',
+      title: 'GSTR-1 vs GSTR-3B (Output Tax)',
+      sourceLabel: 'GSTR-1 Net Tax',
+      targetLabel: 'GSTR-3B Outward Tax',
+      sourceAmount: toStrMoney(g13b.gstr1Tax ?? g13b.gstr1TotalTax),
+      targetAmount: toStrMoney(g13b.gstr3bTax ?? g13b.gstr3bTotalTax),
+      difference: taxDiff,
+      matched: resolveMatched(g13b, taxDiff),
+    });
+  }
+
+  const g1Src = raw?.gstr1VsSourceDocuments ?? raw?.gstr1VsSales;
+  if (g1Src) {
+    const diff = toStrMoney(g1Src.difference ?? g1Src.taxableDifference);
+    checks.push({
+      key: 'gstr1-vs-source-docs',
+      title: 'GSTR-1 vs Source Sales Invoices & Credit Notes',
+      sourceLabel: 'GSTR-1 Net Outward',
+      targetLabel: 'Posted Sales − Sales Returns',
+      sourceAmount: toStrMoney(g1Src.gstr1Total ?? g1Src.gstr1NetOutward ?? g1Src.gstr1TaxableValue),
+      targetAmount: toStrMoney(g1Src.sourceTotal ?? g1Src.salesNetTotal ?? g1Src.sourceTaxableValue),
+      difference: diff,
+      matched: resolveMatched(g1Src, diff),
+    });
+  }
+
+  const itcSrc = raw?.gstr3bItcVsSourceDocuments ?? raw?.gstr3bItcVsPurchases;
+  if (itcSrc) {
+    const diff = toStrMoney(itcSrc.difference);
+    checks.push({
+      key: 'gstr3b-itc-vs-purchases',
+      title: 'GSTR-3B Eligible ITC vs Purchase Bills & Debit Notes',
+      sourceLabel: 'GSTR-3B Table 4(C) Net ITC',
+      targetLabel: 'Eligible Purchase ITC − Reversals',
+      sourceAmount: toStrMoney(itcSrc.gstr3bItc ?? itcSrc.gstr3bNetItc),
+      targetAmount: toStrMoney(itcSrc.sourceItc ?? itcSrc.purchaseNetItc),
+      difference: diff,
+      matched: resolveMatched(itcSrc, diff),
+    });
+  }
+
+  const ledger = raw?.gstVsAccountingLedger;
+  if (ledger && Array.isArray(ledger.heads)) {
+    for (const head of ledger.heads) {
+      const diff = toStrMoney(head?.difference);
+      checks.push({
+        key: `ledger-${String(head?.accountCode ?? head?.label ?? checks.length)}`,
+        title: `GST Return vs M19 Ledger (${String(head?.label ?? head?.accountCode ?? 'Account')})`,
+        sourceLabel: 'GST Report',
+        targetLabel: `Ledger ${String(head?.accountCode ?? '')}`.trim(),
+        sourceAmount: toStrMoney(head?.reportAmount),
+        targetAmount: toStrMoney(head?.ledgerAmount),
+        difference: diff,
+        matched: resolveMatched(head, diff),
+      });
+    }
+  }
+
+  const allMatched =
+    typeof raw?.isReconciled === 'boolean'
+      ? raw.isReconciled
+      : checks.length > 0 && checks.every((c) => c.matched);
+
+  return {
+    periodKey: String(raw?.period?.periodKey ?? raw?.periodKey ?? ''),
+    fromDate: String(raw?.period?.fromDate ?? raw?.fromDate ?? ''),
+    toDate: String(raw?.period?.toDate ?? raw?.toDate ?? ''),
+    branchId: raw?.period?.branchId ?? raw?.branchId ?? null,
+    isReconciled: allMatched,
+    status: raw?.status ?? (allMatched ? 'MATCHED' : 'MISMATCH'),
+    checks,
+  };
+}
+
+export async function getGstReconciliation(
+  params: GstReportQueryParams,
+): Promise<GstReconciliationReport> {
+  const qs = buildGstQueryString(params);
+  const raw = await requestJson<any>(
+    `/api/gst/reconciliation?${qs}`,
+    { method: 'GET' },
+    true,
+  );
+  return normalizeGstReconciliationReport(raw);
+}
+
+export async function listGstFilings(params?: {
+  financialYear?: string;
+  returnType?: GstReturnType;
+  branchId?: string;
+}): Promise<GstFilingRecord[]> {
+  const query = new URLSearchParams();
+  if (params?.financialYear) query.set('financialYear', params.financialYear);
+  if (params?.returnType) query.set('returnType', params.returnType);
+  if (params?.branchId) query.set('branchId', params.branchId);
+  const qs = query.toString();
+  const res = await requestJson<GstFilingRecord[] | { items: GstFilingRecord[] }>(
+    `/api/gst/filings${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+  return Array.isArray(res) ? res : (res.items ?? []);
+}
+
+export async function reviewGstFiling(payload: {
+  returnType: GstReturnType;
+  periodKey: string;
+  branchId?: string;
+  notes?: string;
+}): Promise<GstFilingRecord> {
+  return requestJson<GstFilingRecord>(
+    '/api/gst/filings/review',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function confirmGstFiling(payload: {
+  returnType: GstReturnType;
+  periodKey: string;
+  branchId?: string;
+  acknowledgementNumber: string;
+  notes?: string;
+}): Promise<GstFilingRecord> {
+  return requestJson<GstFilingRecord>(
+    '/api/gst/filings/file',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function reopenGstFiling(payload: {
+  id?: string;
+  returnType?: GstReturnType;
+  periodKey?: string;
+  branchId?: string;
+  reason: string;
+}): Promise<GstFilingRecord> {
+  let filingId = payload.id;
+  if (!filingId && payload.returnType && payload.periodKey) {
+    const filings = await listGstFilings({
+      returnType: payload.returnType,
+      branchId: payload.branchId,
+    });
+    filingId = filings.find(
+      (f) =>
+        f.returnType === payload.returnType && f.periodKey === payload.periodKey,
+    )?.id;
+  }
+  if (!filingId) {
+    throw new ApiClientError('Filing record not found', 404, 'NOT_FOUND');
+  }
+  return requestJson<GstFilingRecord>(
+    `/api/gst/filings/${filingId}/reopen`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason: payload.reason }),
+    },
+    true,
+  );
+}

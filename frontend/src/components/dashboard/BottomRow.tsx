@@ -297,6 +297,13 @@ export function BottomRow({
                 <span>Accounting &amp; Reports</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
+              <Link
+                href="/gst"
+                className="inline-flex items-center gap-1 font-semibold text-[#F97316] hover:text-[#EA580C]"
+              >
+                <span>GST Reports (GSTR-1 / 3B)</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
           </div>
         )}
