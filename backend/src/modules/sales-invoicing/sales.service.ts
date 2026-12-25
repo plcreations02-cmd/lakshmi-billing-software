@@ -19,6 +19,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingService } from '../accounting-reports/accounting.service';
 import { hasCreditOverridePermission } from '../credit-aging-reminders/credit-aging.role-guard';
 import { CreditService } from '../credit-aging-reminders/credit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { DiscountsService } from '../pricing-discounts-loyalty/discounts.service';
 import { LoyaltyService } from '../pricing-discounts-loyalty/loyalty.service';
 import { validateLoyaltyRedemptionLimits } from '../pricing-discounts-loyalty/pdl.math';
@@ -487,6 +488,7 @@ export class SalesService {
     @Optional() private readonly discountsService?: DiscountsService,
     @Optional() private readonly loyaltyService?: LoyaltyService,
     @Optional() private readonly accountingService?: AccountingService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async verifyBranchOwnership(
@@ -557,7 +559,7 @@ export class SalesService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       if (resolvedIdempotencyKey) {
         const existingKey = await tx.idempotencyKey.findUnique({
           where: {
@@ -1470,6 +1472,42 @@ export class SalesService {
 
       return serialized;
     });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.enqueueEvent({
+          businessId,
+          branchId: result.branchId,
+          recipientUserId: actorUserId,
+          channel: 'IN_APP',
+          eventType: 'INVOICE_CREATED',
+          templateCode: 'INVOICE_CREATED',
+          notificationType: 'TRANSACTIONAL',
+          category: 'SALES',
+          subject: `Invoice ${result.invoiceNumber} created for ${result.customer.name}`,
+          body: `Sales invoice ${result.invoiceNumber} for ${result.customer.name} totaling ${result.totalAmount} has been created (Status: ${result.status}).`,
+          variables: {
+            invoiceNumber: result.invoiceNumber,
+            customerName: result.customer.name,
+            totalAmount: result.totalAmount,
+            status: result.status,
+          },
+          actionUrl: `/sales/invoices/${result.id}`,
+          entityType: 'SalesInvoice',
+          entityId: result.id,
+          idempotencyKey: `invoice-created-${result.id}`,
+          createdByUserId: actorUserId,
+        });
+        await this.notificationsService.processPendingOutbox({
+          businessId,
+          limit: 5,
+        });
+      } catch {
+        // Non-blocking: invoice creation must never fail due to notification dispatch
+      }
+    }
+
+    return result;
   }
 
   async listInvoices(businessId: string, query: ListSalesInvoicesQuery) {

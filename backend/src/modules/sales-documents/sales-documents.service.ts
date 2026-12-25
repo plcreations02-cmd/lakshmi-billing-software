@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   DeliveryChallan,
@@ -18,6 +19,7 @@ import {
   QuotationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   SalesService,
   SerializedSalesInvoiceDetail,
@@ -433,6 +435,7 @@ export class SalesDocumentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly salesService: SalesService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -1231,7 +1234,7 @@ export class SalesDocumentsService {
     id: string,
     input: UpdateQuotationStatusInput,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const serialized = await this.prisma.$transaction(async (tx) => {
       const quotation = await tx.quotation.findFirst({
         where: { id, businessId },
       });
@@ -1308,6 +1311,41 @@ export class SalesDocumentsService {
 
       return serializeQuotationDetail(updated);
     });
+
+    if (this.notificationsService && input.status === 'ACCEPTED') {
+      try {
+        await this.notificationsService.enqueueEvent({
+          businessId,
+          branchId: serialized.branchId,
+          recipientUserId: actorUserId,
+          channel: 'IN_APP',
+          eventType: 'QUOTATION_ACCEPTED',
+          templateCode: 'QUOTATION_ACCEPTED',
+          notificationType: 'SUCCESS',
+          category: 'SALES_DOCUMENTS',
+          subject: `Quotation ${serialized.quotationNumber} accepted`,
+          body: `Quotation ${serialized.quotationNumber} for ${serialized.customer.name} totaling ${serialized.totalAmount} has been accepted and is ready for invoicing.`,
+          variables: {
+            quotationNumber: serialized.quotationNumber,
+            customerName: serialized.customer.name,
+            totalAmount: serialized.totalAmount,
+          },
+          actionUrl: `/sales/quotations/${serialized.id}`,
+          entityType: 'Quotation',
+          entityId: serialized.id,
+          idempotencyKey: `quotation-accepted-${serialized.id}`,
+          createdByUserId: actorUserId,
+        });
+        await this.notificationsService.processPendingOutbox({
+          businessId,
+          limit: 5,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
+
+    return serialized;
   }
 
   async convertQuotationToInvoice(
@@ -2331,7 +2369,7 @@ export class SalesDocumentsService {
     const resolvedIdempotencyKey =
       headerIdempotencyKey?.trim() || input.idempotencyKey?.trim() || null;
 
-    return this.prisma.$transaction(async (tx) => {
+    const serialized = await this.prisma.$transaction(async (tx) => {
       const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "DeliveryChallan"
         WHERE id = ${id} AND "businessId" = ${businessId}
@@ -2659,6 +2697,41 @@ export class SalesDocumentsService {
 
       return serializeChallanDetail(updated);
     });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.enqueueEvent({
+          businessId,
+          branchId: serialized.branchId,
+          recipientUserId: actorUserId,
+          channel: 'IN_APP',
+          eventType: 'CHALLAN_UPDATED',
+          templateCode: 'CHALLAN_UPDATED',
+          notificationType: 'INFO',
+          category: 'SALES_DOCUMENTS',
+          subject: `Delivery Challan ${serialized.challanNumber} is ${serialized.status}`,
+          body: `Delivery challan ${serialized.challanNumber} for ${serialized.customer.name} has been updated to status ${serialized.status}.`,
+          variables: {
+            challanNumber: serialized.challanNumber,
+            customerName: serialized.customer.name,
+            status: serialized.status,
+          },
+          actionUrl: `/sales/challans/${serialized.id}`,
+          entityType: 'DeliveryChallan',
+          entityId: serialized.id,
+          idempotencyKey: `challan-updated-${serialized.id}-${serialized.status}-${serialized.dispatches.length}`,
+          createdByUserId: actorUserId,
+        });
+        await this.notificationsService.processPendingOutbox({
+          businessId,
+          limit: 5,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
+
+    return serialized;
   }
 
   async cancelChallan(

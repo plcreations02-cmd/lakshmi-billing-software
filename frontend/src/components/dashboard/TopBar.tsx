@@ -17,7 +17,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { formatINRDisplay } from '@/lib/api-client';
+import { formatINRDisplay, getUnreadNotificationCount } from '@/lib/api-client';
 
 export interface TopBarProps {
   onToggleSidebar: () => void;
@@ -31,7 +31,7 @@ export interface TopBarProps {
   alertCount: number;
   onNewBill?: () => void;
   onPrint: () => void;
-  onBellClick: () => void;
+  onBellClick?: () => void;
   onHelpClick: () => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   onSignOut: () => void;
@@ -63,6 +63,29 @@ export function TopBar({
 
   const [searchFocused, setSearchFocused] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUnreadNotifications(0);
+      return;
+    }
+    let cancelled = false;
+    void getUnreadNotificationCount()
+      .then((res) => {
+        if (!cancelled) {
+          setUnreadNotifications(res.unreadCount);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUnreadNotifications(0);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -233,15 +256,29 @@ export function TopBar({
 
           <button
             type="button"
-            onClick={onBellClick}
+            onClick={() => {
+              if (onBellClick) {
+                onBellClick();
+              } else {
+                router.push('/notifications');
+              }
+            }}
             aria-label="Notifications"
-            title="Notifications & Alerts"
+            title={
+              unreadNotifications > 0
+                ? `Notifications (${unreadNotifications} unread)`
+                : 'Notifications & Alerts'
+            }
             className="relative rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
             <Bell className="h-4 w-4" />
-            {alertCount > 0 && (
+            {unreadNotifications > 0 ? (
+              <span className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#F97316] px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white">
+                {unreadNotifications > 99 ? '99+' : unreadNotifications}
+              </span>
+            ) : alertCount > 0 ? (
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#DC2626] ring-2 ring-white" />
-            )}
+            ) : null}
           </button>
 
           <button
@@ -288,6 +325,21 @@ export function TopBar({
                       {userEmail || 'Authenticated Session'}
                     </p>
                   </div>
+                  <Link
+                    href="/notifications"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Bell className="h-3.5 w-3.5 text-[#F97316]" />
+                      <span>Notifications</span>
+                    </span>
+                    {unreadNotifications > 0 && (
+                      <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#EA580C]">
+                        {unreadNotifications}
+                      </span>
+                    )}
+                  </Link>
                   <button
                     type="button"
                     onClick={() => {

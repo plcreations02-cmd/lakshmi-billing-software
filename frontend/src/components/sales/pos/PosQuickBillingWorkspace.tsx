@@ -1144,13 +1144,7 @@ export function PosQuickBillingWorkspace() {
           onPrint={() => {
             if (typeof window !== 'undefined') window.print();
           }}
-          onBellClick={() =>
-            setNotice(
-              alertCount > 0
-                ? `${alertCount} active business alerts require attention.`
-                : 'No pending stock or payment alerts.',
-            )
-          }
+          onBellClick={() => router.push('/notifications')}
           onHelpClick={() => setShortcutsOpen(true)}
           onOpenAuth={(mode) => {
             setAuthModalMode(mode);

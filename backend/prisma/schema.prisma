@@ -65,6 +65,12 @@ model Business {
   deliveryChallans   DeliveryChallan[]
   deliveryChallanItems DeliveryChallanItem[]
   deliveryChallanDispatches DeliveryChallanDispatch[]
+  notifications      Notification[]
+  notificationPreferences NotificationPreference[]
+  notificationTemplates NotificationTemplate[]
+  notificationOutbox NotificationOutbox[]
+  notificationAttempts NotificationAttempt[]
+  emailConfig        BusinessEmailConfig?
 }
 
 model Branch {
@@ -95,6 +101,8 @@ model Branch {
   quotations        Quotation[]
   proformaInvoices  ProformaInvoice[]
   deliveryChallans  DeliveryChallan[]
+  notifications     Notification[]
+  notificationOutbox NotificationOutbox[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -189,6 +197,12 @@ model User {
   createdProformaInvoices  ProformaInvoice[] @relation("ProformaCreatedBy")
   createdDeliveryChallans  DeliveryChallan[] @relation("ChallanCreatedBy")
   dispatchedChallans       DeliveryChallanDispatch[] @relation("ChallanDispatchedBy")
+  notifications            Notification[]    @relation("NotificationRecipient")
+  notificationPreferences  NotificationPreference[]
+  updatedNotificationTemplates NotificationTemplate[] @relation("NotificationTemplateUpdatedBy")
+  notificationOutboxRecipient NotificationOutbox[] @relation("OutboxRecipient")
+  notificationOutboxCreated   NotificationOutbox[] @relation("OutboxCreatedBy")
+  updatedEmailConfigs      BusinessEmailConfig[] @relation("EmailConfigUpdatedBy")
 
   @@index([businessId])
   @@index([roleId])
@@ -1653,4 +1667,181 @@ model DeliveryChallanDispatch {
   @@unique([challanId, idempotencyKey])
   @@index([businessId])
   @@index([challanId, dispatchedAt])
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+  TRANSACTIONAL
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  BOTH
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  DEAD_LETTER
+}
+
+enum EmailProviderType {
+  DISABLED
+  SAFE_TEST
+  BREVO_FREE
+  RESEND_FREE
+}
+
+model Notification {
+  id              String           @id @default(cuid())
+  businessId      String
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId        String?
+  branch          Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  recipientUserId String
+  recipientUser   User             @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  type            NotificationType @default(INFO)
+  category        String           @default("SYSTEM")
+  title           String
+  body            String
+  actionUrl       String?
+  entityType      String?
+  entityId        String?
+  isRead          Boolean          @default(false)
+  readAt          DateTime?
+  isArchived      Boolean          @default(false)
+  archivedAt      DateTime?
+  metadata        Json?
+  createdAt       DateTime         @default(now())
+
+  @@index([businessId, recipientUserId, isArchived, createdAt])
+  @@index([businessId, recipientUserId, isRead])
+  @@index([branchId])
+}
+
+model NotificationPreference {
+  id               String   @id @default(cuid())
+  businessId       String
+  business         Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inAppEnabled     Boolean  @default(true)
+  emailEnabled     Boolean  @default(false)
+  categorySettings Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([businessId, userId])
+  @@index([businessId])
+}
+
+model NotificationTemplate {
+  id               String              @id @default(cuid())
+  businessId       String
+  business         Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  code             String
+  name             String
+  channel          NotificationChannel @default(BOTH)
+  category         String              @default("SYSTEM")
+  subjectTemplate  String
+  bodyTemplate     String
+  allowedVariables Json
+  isSystem         Boolean             @default(false)
+  isActive         Boolean             @default(true)
+  updatedByUserId  String?
+  updatedByUser    User?               @relation("NotificationTemplateUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@unique([businessId, code])
+  @@index([businessId, isActive])
+}
+
+model NotificationOutbox {
+  id                String              @id @default(cuid())
+  businessId        String
+  business          Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId          String?
+  branch            Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  recipientUserId   String?
+  recipientUser     User?               @relation("OutboxRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  recipientEmail    String?
+  channel           NotificationChannel @default(IN_APP)
+  eventType         String
+  templateCode      String?
+  notificationType  NotificationType    @default(TRANSACTIONAL)
+  category          String              @default("SYSTEM")
+  subject           String
+  body              String
+  actionUrl         String?
+  entityType        String?
+  entityId          String?
+  payload           Json?
+  idempotencyKey    String
+  status            OutboxStatus        @default(PENDING)
+  provider          String              @default("IN_APP")
+  deliveryState     String              @default("QUEUED")
+  providerMessageId String?
+  providerResponse  Json?
+  attempts          Int                 @default(0)
+  maxAttempts       Int                 @default(5)
+  nextRetryAt       DateTime?
+  lockedAt          DateTime?
+  lockedBy          String?
+  lastError         String?
+  sentAt            DateTime?
+  createdByUserId   String?
+  createdByUser     User?               @relation("OutboxCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  attemptLogs NotificationAttempt[]
+
+  @@unique([businessId, idempotencyKey])
+  @@index([status, nextRetryAt])
+  @@index([businessId, status, createdAt])
+  @@index([businessId, eventType])
+  @@index([branchId])
+}
+
+model NotificationAttempt {
+  id                String             @id @default(cuid())
+  businessId        String
+  business          Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  outboxId          String
+  outbox            NotificationOutbox @relation(fields: [outboxId], references: [id], onDelete: Cascade)
+  attemptNumber     Int
+  provider          String
+  status            String
+  httpStatus        Int?
+  providerMessageId String?
+  responseSummary   Json?
+  errorMessage      String?
+  startedAt         DateTime           @default(now())
+  completedAt       DateTime           @default(now())
+
+  @@index([businessId])
+  @@index([outboxId, attemptNumber])
+}
+
+model BusinessEmailConfig {
+  id              String            @id @default(cuid())
+  businessId      String            @unique
+  business        Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  enabled         Boolean           @default(false)
+  provider        EmailProviderType @default(SAFE_TEST)
+  fromName        String            @default("Lakshmi Billing Suite")
+  fromEmail       String            @default("noreply@lakshmibilling.local")
+  replyToEmail    String?
+  dailyLimit      Int               @default(100)
+  updatedByUserId String?
+  updatedByUser   User?             @relation("EmailConfigUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 }

@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   GstFilingFrequency,
@@ -18,6 +19,7 @@ import {
   SalesReturnStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   buildMultiSectionCsvBuffer,
   buildXlsxBuffer,
@@ -107,7 +109,10 @@ function serializeTaxTotals(t: TaxSummaryTotals) {
 
 @Injectable()
 export class GstService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+  ) {}
 
   // --- Settings ---
 
@@ -2442,7 +2447,7 @@ export class GstService {
       input.branchId,
     );
 
-    return this.prisma.$transaction(async (tx) => {
+    const filedRecord = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const record = await tx.gstFilingRecord.upsert({
         where: {
@@ -2501,6 +2506,42 @@ export class GstService {
 
       return record;
     });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.enqueueEvent({
+          businessId,
+          branchId: filedRecord.branchId,
+          recipientUserId: userId,
+          channel: 'IN_APP',
+          eventType: 'GST_FILING_UPDATED',
+          templateCode: 'GST_FILING_UPDATED',
+          notificationType: 'SUCCESS',
+          category: 'GST',
+          subject: `GST ${filedRecord.returnType} (${filedRecord.periodKey}) marked ${filedRecord.status}`,
+          body: `GST return ${filedRecord.returnType} for period ${filedRecord.periodKey} has been marked ${filedRecord.status} (Acknowledgement: ${filedRecord.acknowledgementNumber ?? 'N/A'}).`,
+          variables: {
+            returnType: filedRecord.returnType,
+            periodKey: filedRecord.periodKey,
+            status: filedRecord.status,
+            acknowledgementNumber: filedRecord.acknowledgementNumber ?? 'N/A',
+          },
+          actionUrl: '/gst-reports',
+          entityType: 'GstFilingRecord',
+          entityId: filedRecord.id,
+          idempotencyKey: `gst-filing-${filedRecord.id}-${filedRecord.status}`,
+          createdByUserId: userId,
+        });
+        await this.notificationsService.processPendingOutbox({
+          businessId,
+          limit: 5,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
+
+    return filedRecord;
   }
 
   async reopenFiling(

@@ -6146,3 +6146,476 @@ export async function cancelChallan(
     true,
   );
 }
+
+// -----------------------------------------------------------------------------
+// M23: Notifications, Transactional Outbox & Free Email Integration
+// -----------------------------------------------------------------------------
+
+export type NotificationType =
+  | 'INFO'
+  | 'SUCCESS'
+  | 'WARNING'
+  | 'ERROR'
+  | 'TRANSACTIONAL';
+
+export type NotificationChannel = 'IN_APP' | 'EMAIL' | 'BOTH';
+
+export type OutboxStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SENT'
+  | 'FAILED'
+  | 'DEAD_LETTER';
+
+export type EmailProviderType =
+  | 'DISABLED'
+  | 'SAFE_TEST'
+  | 'BREVO_FREE'
+  | 'RESEND_FREE';
+
+export type EmailHealthStatus =
+  | 'READY_SAFE_TEST'
+  | 'READY_PROVIDER'
+  | 'MISSING_CREDENTIALS'
+  | 'DISABLED';
+
+export interface NotificationRecord {
+  id: string;
+  businessId: string;
+  branchId: string | null;
+  recipientUserId: string;
+  type: NotificationType;
+  category: string;
+  title: string;
+  body: string;
+  actionUrl: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  isArchived: boolean;
+  archivedAt: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ListNotificationsParams {
+  unreadOnly?: boolean;
+  archived?: boolean;
+  type?: NotificationType;
+  category?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ListNotificationsResponse {
+  items: NotificationRecord[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+  unreadCount: number;
+}
+
+export interface NotificationCategoryPreference {
+  inApp?: boolean;
+  email?: boolean;
+}
+
+export interface NotificationPreferenceRecord {
+  id: string | null;
+  businessId: string;
+  userId: string;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  categorySettings: Record<string, NotificationCategoryPreference>;
+  updatedAt: string | null;
+}
+
+export interface UpdateNotificationPreferencesPayload {
+  inAppEnabled?: boolean;
+  emailEnabled?: boolean;
+  categorySettings?: Record<string, NotificationCategoryPreference>;
+}
+
+export interface NotificationTemplateRecord {
+  id: string;
+  businessId: string;
+  code: string;
+  name: string;
+  channel: NotificationChannel;
+  category: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  allowedVariables: string[];
+  isSystem: boolean;
+  isActive: boolean;
+  updatedByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateNotificationTemplatePayload {
+  code: string;
+  name: string;
+  channel?: NotificationChannel;
+  category?: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  allowedVariables?: string[];
+  isActive?: boolean;
+}
+
+export interface UpdateNotificationTemplatePayload {
+  name?: string;
+  channel?: NotificationChannel;
+  category?: string;
+  subjectTemplate?: string;
+  bodyTemplate?: string;
+  allowedVariables?: string[];
+  isActive?: boolean;
+}
+
+export interface NotificationAttemptRecord {
+  id: string;
+  businessId: string;
+  outboxId: string;
+  attemptNumber: number;
+  provider: string;
+  status: string;
+  httpStatus: number | null;
+  providerMessageId: string | null;
+  responseSummary: Record<string, unknown> | null;
+  errorMessage: string | null;
+  startedAt: string;
+  completedAt: string;
+}
+
+export interface NotificationOutboxRecord {
+  id: string;
+  businessId: string;
+  branchId: string | null;
+  recipientUserId: string | null;
+  recipientEmail: string | null;
+  channel: NotificationChannel;
+  eventType: string;
+  templateCode: string | null;
+  notificationType: NotificationType;
+  category: string;
+  subject: string;
+  body: string;
+  actionUrl: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  payload: Record<string, unknown> | null;
+  idempotencyKey: string;
+  status: OutboxStatus;
+  provider: string;
+  deliveryState: string;
+  providerMessageId: string | null;
+  providerResponse: Record<string, unknown> | null;
+  attempts: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  lockedAt: string | null;
+  lockedBy: string | null;
+  lastError: string | null;
+  sentAt: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  attemptLogs?: NotificationAttemptRecord[];
+}
+
+export interface ListNotificationOutboxParams {
+  status?: OutboxStatus;
+  channel?: NotificationChannel;
+  eventType?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ListNotificationOutboxResponse {
+  items: NotificationOutboxRecord[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+  summary: Record<OutboxStatus, number>;
+}
+
+export interface ProcessNotificationOutboxResult {
+  recoveredStale: number;
+  processed: number;
+  sent: number;
+  failed: number;
+  deadLettered: number;
+}
+
+export interface FreeEmailProviderMetadataRecord {
+  provider: EmailProviderType;
+  displayName: string;
+  requiresApiKey: boolean;
+  envVarName: string | null;
+  freeTierSummary: string;
+  dailyFreeLimit: number | null;
+  monthlyFreeLimit: number | null;
+  creditCardRequired: boolean;
+  isExternal: boolean;
+  hasCredential?: boolean;
+}
+
+export interface BusinessEmailConfigRecord {
+  id: string | null;
+  businessId: string;
+  enabled: boolean;
+  provider: EmailProviderType;
+  fromName: string;
+  fromEmail: string;
+  replyToEmail: string | null;
+  dailyLimit: number;
+  updatedAt: string | null;
+  hasProviderCredential: boolean;
+  providerMeta: FreeEmailProviderMetadataRecord;
+  availableProviders: FreeEmailProviderMetadataRecord[];
+  sentToday: number;
+  healthStatus: EmailHealthStatus;
+}
+
+export interface UpdateBusinessEmailConfigPayload {
+  enabled?: boolean;
+  provider?: EmailProviderType;
+  fromName?: string;
+  fromEmail?: string;
+  replyToEmail?: string | null;
+  dailyLimit?: number;
+}
+
+export interface SendTestNotificationPayload {
+  channel?: NotificationChannel;
+  recipientEmail?: string;
+  templateCode?: string;
+  variables?: Record<string, string | number | boolean>;
+  title?: string;
+  body?: string;
+}
+
+export interface SendTestNotificationResponse {
+  outboxEntries: NotificationOutboxRecord[];
+}
+
+export async function listMyNotifications(
+  params: ListNotificationsParams = {},
+): Promise<ListNotificationsResponse> {
+  const query = new URLSearchParams();
+  if (params.unreadOnly !== undefined) {
+    query.set('unreadOnly', String(params.unreadOnly));
+  }
+  if (params.archived !== undefined) {
+    query.set('archived', String(params.archived));
+  }
+  if (params.type) query.set('type', params.type);
+  if (params.category?.trim()) query.set('category', params.category.trim());
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return requestJson<ListNotificationsResponse>(
+    `/api/notifications${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getUnreadNotificationCount(): Promise<{
+  unreadCount: number;
+}> {
+  return requestJson<{ unreadCount: number }>(
+    '/api/notifications/unread-count',
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function markNotificationRead(
+  id: string,
+  isRead = true,
+): Promise<NotificationRecord> {
+  return requestJson<NotificationRecord>(
+    `/api/notifications/${encodeURIComponent(id)}/read`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ isRead }),
+    },
+    true,
+  );
+}
+
+export async function markAllNotificationsRead(): Promise<{
+  updatedCount: number;
+}> {
+  return requestJson<{ updatedCount: number }>(
+    '/api/notifications/read-all',
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function archiveNotification(
+  id: string,
+  isArchived = true,
+): Promise<NotificationRecord> {
+  return requestJson<NotificationRecord>(
+    `/api/notifications/${encodeURIComponent(id)}/archive`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ isArchived }),
+    },
+    true,
+  );
+}
+
+export async function getNotificationPreferences(): Promise<NotificationPreferenceRecord> {
+  return requestJson<NotificationPreferenceRecord>(
+    '/api/notifications/preferences',
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updateNotificationPreferences(
+  payload: UpdateNotificationPreferencesPayload,
+): Promise<NotificationPreferenceRecord> {
+  return requestJson<NotificationPreferenceRecord>(
+    '/api/notifications/preferences',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listNotificationTemplates(): Promise<
+  NotificationTemplateRecord[]
+> {
+  return requestJson<NotificationTemplateRecord[]>(
+    '/api/notifications/templates',
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function createNotificationTemplate(
+  payload: CreateNotificationTemplatePayload,
+): Promise<NotificationTemplateRecord> {
+  return requestJson<NotificationTemplateRecord>(
+    '/api/notifications/templates',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function updateNotificationTemplate(
+  id: string,
+  payload: UpdateNotificationTemplatePayload,
+): Promise<NotificationTemplateRecord> {
+  return requestJson<NotificationTemplateRecord>(
+    `/api/notifications/templates/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listNotificationOutbox(
+  params: ListNotificationOutboxParams = {},
+): Promise<ListNotificationOutboxResponse> {
+  const query = new URLSearchParams();
+  if (params.status) query.set('status', params.status);
+  if (params.channel) query.set('channel', params.channel);
+  if (params.eventType?.trim()) query.set('eventType', params.eventType.trim());
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return requestJson<ListNotificationOutboxResponse>(
+    `/api/notifications/outbox${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getNotificationOutboxDetail(
+  id: string,
+): Promise<NotificationOutboxRecord> {
+  return requestJson<NotificationOutboxRecord>(
+    `/api/notifications/outbox/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function retryNotificationOutbox(
+  id: string,
+): Promise<NotificationOutboxRecord> {
+  return requestJson<NotificationOutboxRecord>(
+    `/api/notifications/outbox/${encodeURIComponent(id)}/retry`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function processNotificationOutbox(
+  payload: { limit?: number; recoverStaleMinutes?: number } = {},
+): Promise<ProcessNotificationOutboxResult> {
+  return requestJson<ProcessNotificationOutboxResult>(
+    '/api/notifications/outbox/process',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function getBusinessEmailConfig(): Promise<BusinessEmailConfigRecord> {
+  return requestJson<BusinessEmailConfigRecord>(
+    '/api/notifications/email-config',
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updateBusinessEmailConfig(
+  payload: UpdateBusinessEmailConfigPayload,
+): Promise<BusinessEmailConfigRecord> {
+  return requestJson<BusinessEmailConfigRecord>(
+    '/api/notifications/email-config',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function sendTestNotification(
+  payload: SendTestNotificationPayload,
+): Promise<SendTestNotificationResponse> {
+  return requestJson<SendTestNotificationResponse>(
+    '/api/notifications/test',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}

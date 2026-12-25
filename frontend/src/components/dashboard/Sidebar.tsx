@@ -3,6 +3,7 @@
 import type { BranchSummary } from '@pl/shared';
 import {
   BarChart3,
+  Bell,
   BookOpen,
   Building2,
   Calculator,
@@ -52,6 +53,7 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
   { label: 'Salesmen', icon: UserCheck, hasChevron: true },
   { label: 'Branches & Warehouses', icon: Building2, hasChevron: true },
   { label: 'Reports', icon: BarChart3, hasChevron: true },
+  { label: 'Notifications', icon: Bell, hasChevron: true, href: '/notifications' },
   { label: 'Settings', icon: Settings, hasChevron: true },
 ];
 
@@ -107,7 +109,9 @@ export function Sidebar({
                         ? 'Accounting'
                         : pathname === '/gst' || pathname?.startsWith('/gst/')
                           ? 'GST & Compliance'
-                          : null;
+                          : pathname === '/notifications' || pathname?.startsWith('/notifications/')
+                            ? 'Notifications'
+                            : null;
 
   const branchLabel = activeBranch?.name || 'Main Branch';
 
