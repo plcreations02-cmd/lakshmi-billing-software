@@ -13,6 +13,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { PricingDiscountsLoyaltyModule } from './modules/pricing-discounts-loyalty/pricing-discounts-loyalty.module';
 import { PurchasesModule } from './modules/purchases/purchases.module';
 import { PurchaseReturnsModule } from './modules/purchase-returns/purchase-returns.module';
+import { SalesDocumentsModule } from './modules/sales-documents/sales-documents.module';
 import { SalesInvoicingModule } from './modules/sales-invoicing/sales-invoicing.module';
 import { SalesReturnsModule } from './modules/sales-returns/sales-returns.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -33,6 +34,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PricingDiscountsLoyaltyModule,
     PurchasesModule,
     PurchaseReturnsModule,
+    SalesDocumentsModule,
     SalesInvoicingModule,
     SalesReturnsModule,
   ],

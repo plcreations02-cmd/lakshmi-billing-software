@@ -5334,3 +5334,815 @@ export async function reopenGstFiling(payload: {
     true,
   );
 }
+
+// ===========================================================================
+// M12: QUOTATIONS, PROFORMA INVOICES & DELIVERY CHALLANS
+// ===========================================================================
+
+export type QuotationStatus =
+  | 'DRAFT'
+  | 'SENT'
+  | 'ACCEPTED'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'CONVERTED'
+  | 'CANCELLED';
+
+export type ProformaStatus = 'DRAFT' | 'ISSUED' | 'CANCELLED';
+
+export type DeliveryChallanStatus =
+  | 'PENDING'
+  | 'PARTIALLY_DELIVERED'
+  | 'DELIVERED'
+  | 'CANCELLED';
+
+export type DeliveryChallanReason =
+  | 'SALES_DELIVERY'
+  | 'SUPPLY_ON_APPROVAL'
+  | 'JOB_WORK'
+  | 'STOCK_TRANSFER'
+  | 'DEMO_SAMPLE'
+  | 'OTHER';
+
+export interface SalesDocumentsPaginationMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface SalesDocumentBusinessSummary {
+  id: string;
+  name: string;
+  legalName: string | null;
+  gstin: string | null;
+  stateCode: string | null;
+  currency: string;
+}
+
+export interface SalesDocumentBranchSummary {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface SalesDocumentWarehouseSummary {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface SalesDocumentCustomerSummary {
+  id: string;
+  name: string;
+  phone: string | null;
+  email?: string | null;
+  gstin: string | null;
+  stateCode: string | null;
+  address?: string | null;
+}
+
+export interface SalesDocumentProductSummary {
+  id: string;
+  sku: string;
+  name: string;
+  hsnCode: string | null;
+  unit: string;
+}
+
+export interface SalesDocumentItemPayload {
+  productId: string;
+  quantity: string;
+  unitPrice?: string;
+  discountAmount?: string;
+  taxRate?: string;
+  description?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Quotations
+// ---------------------------------------------------------------------------
+
+export interface QuotationStatusHistoryEntry {
+  status: string;
+  at: string;
+  byUserId: string | null;
+  reason?: string | null;
+  invoiceId?: string;
+}
+
+export interface QuotationItemRecord {
+  id: string;
+  businessId: string;
+  quotationId: string;
+  productId: string;
+  description: string | null;
+  quantity: string;
+  unitPrice: string;
+  discountAmount: string;
+  taxRate: string;
+  taxAmount: string;
+  lineTotal: string;
+  product: SalesDocumentProductSummary;
+}
+
+export interface QuotationListItemRecord {
+  id: string;
+  businessId: string;
+  branchId: string;
+  warehouseId: string | null;
+  customerId: string;
+  quotationNumber: string;
+  status: QuotationStatus;
+  issuedAt: string;
+  validUntil: string | null;
+  gstType: GstType;
+  subtotal: string;
+  discountAmount: string;
+  taxAmount: string;
+  roundOff: string;
+  totalAmount: string;
+  convertedInvoiceId: string | null;
+  convertedInvoice: {
+    id: string;
+    invoiceNumber: string;
+    status: InvoiceStatus;
+  } | null;
+  notes: string | null;
+  itemCount: number;
+  customer: SalesDocumentCustomerSummary;
+  branch: SalesDocumentBranchSummary;
+  warehouse: SalesDocumentWarehouseSummary | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuotationDetailRecord {
+  id: string;
+  businessId: string;
+  branchId: string;
+  warehouseId: string | null;
+  customerId: string;
+  quotationNumber: string;
+  status: QuotationStatus;
+  issuedAt: string;
+  validUntil: string | null;
+  gstType: GstType;
+  subtotal: string;
+  itemDiscountTotal: string;
+  invoiceDiscount: string;
+  discountAmount: string;
+  taxableAmount: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  igstAmount: string;
+  taxAmount: string;
+  roundOff: string;
+  totalAmount: string;
+  notes: string | null;
+  termsAndConditions: string | null;
+  statusHistory: QuotationStatusHistoryEntry[];
+  convertedInvoiceId: string | null;
+  convertedInvoice: {
+    id: string;
+    invoiceNumber: string;
+    status: InvoiceStatus;
+    totalAmount: string;
+    issuedAt: string;
+  } | null;
+  convertedAt: string | null;
+  convertedByUserId: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  business: SalesDocumentBusinessSummary;
+  branch: SalesDocumentBranchSummary;
+  warehouse: SalesDocumentWarehouseSummary | null;
+  customer: SalesDocumentCustomerSummary;
+  items: QuotationItemRecord[];
+}
+
+export interface ListQuotationsParams {
+  search?: string;
+  status?: QuotationStatus;
+  customerId?: string;
+  branchId?: string;
+  fromDate?: string;
+  toDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ListQuotationsResponse {
+  items: QuotationListItemRecord[];
+  meta: SalesDocumentsPaginationMeta;
+}
+
+export interface CreateQuotationPayload {
+  customerId?: string | null;
+  branchId?: string | null;
+  warehouseId?: string | null;
+  status?: 'DRAFT' | 'SENT';
+  issuedAt?: string | null;
+  validUntil?: string | null;
+  gstType?: GstType;
+  invoiceDiscount?: string;
+  applyRoundOff?: boolean;
+  notes?: string | null;
+  termsAndConditions?: string | null;
+  items: SalesDocumentItemPayload[];
+}
+
+export interface UpdateQuotationPayload {
+  customerId?: string | null;
+  branchId?: string | null;
+  warehouseId?: string | null;
+  validUntil?: string | null;
+  gstType?: GstType;
+  invoiceDiscount?: string;
+  applyRoundOff?: boolean;
+  notes?: string | null;
+  termsAndConditions?: string | null;
+  items?: SalesDocumentItemPayload[];
+}
+
+export interface UpdateQuotationStatusPayload {
+  status: QuotationStatus;
+  reason?: string | null;
+}
+
+export interface ConvertQuotationPayload {
+  paymentMode: PaymentMode;
+  paidAmount?: string | null;
+  payments?: SplitPaymentLine[];
+  dueDate?: string | null;
+  notes?: string | null;
+  creditOverrideReason?: string | null;
+  branchId?: string | null;
+  warehouseId?: string | null;
+  gstType?: GstType;
+}
+
+export interface ConvertQuotationResponse {
+  quotation: QuotationDetailRecord;
+  invoice: SalesInvoiceDetailRecord;
+}
+
+export async function createQuotation(
+  payload: CreateQuotationPayload,
+): Promise<QuotationDetailRecord> {
+  return requestJson<QuotationDetailRecord>(
+    '/api/sales/quotations',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listQuotations(
+  params: ListQuotationsParams = {},
+): Promise<ListQuotationsResponse> {
+  const query = new URLSearchParams();
+  if (params.search?.trim()) query.set('search', params.search.trim());
+  if (params.status) query.set('status', params.status);
+  if (params.customerId) query.set('customerId', params.customerId);
+  if (params.branchId) query.set('branchId', params.branchId);
+  if (params.fromDate) query.set('fromDate', params.fromDate);
+  if (params.toDate) query.set('toDate', params.toDate);
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return requestJson<ListQuotationsResponse>(
+    `/api/sales/quotations${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getQuotation(id: string): Promise<QuotationDetailRecord> {
+  return requestJson<QuotationDetailRecord>(
+    `/api/sales/quotations/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updateQuotation(
+  id: string,
+  payload: UpdateQuotationPayload,
+): Promise<QuotationDetailRecord> {
+  return requestJson<QuotationDetailRecord>(
+    `/api/sales/quotations/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function duplicateQuotation(
+  id: string,
+): Promise<QuotationDetailRecord> {
+  return requestJson<QuotationDetailRecord>(
+    `/api/sales/quotations/${encodeURIComponent(id)}/duplicate`,
+    { method: 'POST' },
+    true,
+  );
+}
+
+export async function updateQuotationStatus(
+  id: string,
+  payload: UpdateQuotationStatusPayload,
+): Promise<QuotationDetailRecord> {
+  return requestJson<QuotationDetailRecord>(
+    `/api/sales/quotations/${encodeURIComponent(id)}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function convertQuotationToInvoice(
+  id: string,
+  payload: ConvertQuotationPayload,
+): Promise<ConvertQuotationResponse> {
+  return requestJson<ConvertQuotationResponse>(
+    `/api/sales/quotations/${encodeURIComponent(id)}/convert`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Proforma Invoices
+// ---------------------------------------------------------------------------
+
+export interface ProformaItemRecord {
+  id: string;
+  businessId: string;
+  proformaId: string;
+  productId: string;
+  description: string | null;
+  quantity: string;
+  unitPrice: string;
+  discountAmount: string;
+  taxRate: string;
+  taxAmount: string;
+  lineTotal: string;
+  product: SalesDocumentProductSummary;
+}
+
+export interface ProformaListItemRecord {
+  id: string;
+  businessId: string;
+  branchId: string;
+  customerId: string;
+  quotationId: string | null;
+  quotation: {
+    id: string;
+    quotationNumber: string;
+    status: QuotationStatus;
+  } | null;
+  proformaNumber: string;
+  status: ProformaStatus;
+  issuedAt: string;
+  validUntil: string | null;
+  gstType: GstType;
+  subtotal: string;
+  discountAmount: string;
+  taxAmount: string;
+  roundOff: string;
+  totalAmount: string;
+  notes: string | null;
+  itemCount: number;
+  customer: SalesDocumentCustomerSummary;
+  branch: SalesDocumentBranchSummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProformaDetailRecord {
+  id: string;
+  businessId: string;
+  branchId: string;
+  customerId: string;
+  quotationId: string | null;
+  quotation: {
+    id: string;
+    quotationNumber: string;
+    status: QuotationStatus;
+  } | null;
+  proformaNumber: string;
+  status: ProformaStatus;
+  issuedAt: string;
+  validUntil: string | null;
+  gstType: GstType;
+  subtotal: string;
+  itemDiscountTotal: string;
+  invoiceDiscount: string;
+  discountAmount: string;
+  taxableAmount: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  igstAmount: string;
+  taxAmount: string;
+  roundOff: string;
+  totalAmount: string;
+  notes: string | null;
+  termsAndConditions: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  business: SalesDocumentBusinessSummary;
+  branch: SalesDocumentBranchSummary;
+  customer: SalesDocumentCustomerSummary;
+  items: ProformaItemRecord[];
+}
+
+export interface ListProformasParams {
+  search?: string;
+  status?: ProformaStatus;
+  customerId?: string;
+  branchId?: string;
+  quotationId?: string;
+  fromDate?: string;
+  toDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ListProformasResponse {
+  items: ProformaListItemRecord[];
+  meta: SalesDocumentsPaginationMeta;
+}
+
+export interface CreateProformaPayload {
+  quotationId?: string | null;
+  customerId?: string | null;
+  branchId?: string | null;
+  status?: 'DRAFT' | 'ISSUED';
+  issuedAt?: string | null;
+  validUntil?: string | null;
+  gstType?: GstType;
+  invoiceDiscount?: string;
+  applyRoundOff?: boolean;
+  notes?: string | null;
+  termsAndConditions?: string | null;
+  items?: SalesDocumentItemPayload[];
+}
+
+export interface UpdateProformaPayload {
+  customerId?: string | null;
+  branchId?: string | null;
+  validUntil?: string | null;
+  gstType?: GstType;
+  invoiceDiscount?: string;
+  applyRoundOff?: boolean;
+  notes?: string | null;
+  termsAndConditions?: string | null;
+  items?: SalesDocumentItemPayload[];
+}
+
+export interface UpdateProformaStatusPayload {
+  status: ProformaStatus;
+}
+
+export async function createProforma(
+  payload: CreateProformaPayload,
+): Promise<ProformaDetailRecord> {
+  return requestJson<ProformaDetailRecord>(
+    '/api/sales/proformas',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listProformas(
+  params: ListProformasParams = {},
+): Promise<ListProformasResponse> {
+  const query = new URLSearchParams();
+  if (params.search?.trim()) query.set('search', params.search.trim());
+  if (params.status) query.set('status', params.status);
+  if (params.customerId) query.set('customerId', params.customerId);
+  if (params.branchId) query.set('branchId', params.branchId);
+  if (params.quotationId) query.set('quotationId', params.quotationId);
+  if (params.fromDate) query.set('fromDate', params.fromDate);
+  if (params.toDate) query.set('toDate', params.toDate);
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return requestJson<ListProformasResponse>(
+    `/api/sales/proformas${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getProforma(id: string): Promise<ProformaDetailRecord> {
+  return requestJson<ProformaDetailRecord>(
+    `/api/sales/proformas/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function updateProforma(
+  id: string,
+  payload: UpdateProformaPayload,
+): Promise<ProformaDetailRecord> {
+  return requestJson<ProformaDetailRecord>(
+    `/api/sales/proformas/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function updateProformaStatus(
+  id: string,
+  payload: UpdateProformaStatusPayload,
+): Promise<ProformaDetailRecord> {
+  return requestJson<ProformaDetailRecord>(
+    `/api/sales/proformas/${encodeURIComponent(id)}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Delivery Challans
+// ---------------------------------------------------------------------------
+
+export interface DeliveryChallanItemRecord {
+  id: string;
+  businessId: string;
+  challanId: string;
+  productId: string;
+  description: string | null;
+  orderedQuantity: string;
+  deliveredQuantity: string;
+  remainingQuantity: string;
+  unitPrice: string;
+  taxRate: string;
+  lineTotal: string;
+  product: SalesDocumentProductSummary;
+}
+
+export interface DeliveryChallanDispatchItemSnapshot {
+  challanItemId: string;
+  productId: string;
+  productName: string;
+  quantity: string;
+}
+
+export interface DeliveryChallanDispatchRecord {
+  id: string;
+  businessId: string;
+  challanId: string;
+  idempotencyKey: string | null;
+  dispatchedAt: string;
+  itemsSnapshot: DeliveryChallanDispatchItemSnapshot[];
+  notes: string | null;
+  dispatchedByUserId: string | null;
+  createdAt: string;
+}
+
+export interface DeliveryChallanListItemRecord {
+  id: string;
+  businessId: string;
+  branchId: string;
+  warehouseId: string | null;
+  customerId: string;
+  quotationId: string | null;
+  quotation: {
+    id: string;
+    quotationNumber: string;
+    status: QuotationStatus;
+  } | null;
+  salesInvoiceId: string | null;
+  salesInvoice: {
+    id: string;
+    invoiceNumber: string;
+    status: InvoiceStatus;
+  } | null;
+  challanNumber: string;
+  status: DeliveryChallanStatus;
+  reason: DeliveryChallanReason;
+  challanDate: string;
+  vehicleNumber: string | null;
+  transporterName: string | null;
+  lrNumber: string | null;
+  affectInventory: boolean;
+  itemCount: number;
+  dispatchCount: number;
+  customer: SalesDocumentCustomerSummary;
+  branch: SalesDocumentBranchSummary;
+  warehouse: SalesDocumentWarehouseSummary | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeliveryChallanDetailRecord {
+  id: string;
+  businessId: string;
+  branchId: string;
+  warehouseId: string | null;
+  customerId: string;
+  quotationId: string | null;
+  quotation: {
+    id: string;
+    quotationNumber: string;
+    status: QuotationStatus;
+  } | null;
+  salesInvoiceId: string | null;
+  salesInvoice: {
+    id: string;
+    invoiceNumber: string;
+    status: InvoiceStatus;
+  } | null;
+  challanNumber: string;
+  status: DeliveryChallanStatus;
+  reason: DeliveryChallanReason;
+  challanDate: string;
+  deliveryAddress: string | null;
+  transportMode: string | null;
+  vehicleNumber: string | null;
+  transporterName: string | null;
+  lrNumber: string | null;
+  affectInventory: boolean;
+  notes: string | null;
+  termsAndConditions: string | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  business: SalesDocumentBusinessSummary;
+  branch: SalesDocumentBranchSummary;
+  warehouse: SalesDocumentWarehouseSummary | null;
+  customer: SalesDocumentCustomerSummary;
+  items: DeliveryChallanItemRecord[];
+  dispatches: DeliveryChallanDispatchRecord[];
+}
+
+export interface ListChallansParams {
+  search?: string;
+  status?: DeliveryChallanStatus;
+  reason?: DeliveryChallanReason;
+  customerId?: string;
+  branchId?: string;
+  quotationId?: string;
+  salesInvoiceId?: string;
+  fromDate?: string;
+  toDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ListChallansResponse {
+  items: DeliveryChallanListItemRecord[];
+  meta: SalesDocumentsPaginationMeta;
+}
+
+export interface CreateChallanItemPayload {
+  productId: string;
+  orderedQuantity: string;
+  unitPrice?: string;
+  taxRate?: string;
+  description?: string | null;
+}
+
+export interface CreateChallanPayload {
+  quotationId?: string | null;
+  salesInvoiceId?: string | null;
+  customerId?: string | null;
+  branchId?: string | null;
+  warehouseId?: string | null;
+  reason?: DeliveryChallanReason;
+  challanDate?: string | null;
+  deliveryAddress?: string | null;
+  transportMode?: string | null;
+  vehicleNumber?: string | null;
+  transporterName?: string | null;
+  lrNumber?: string | null;
+  affectInventory?: boolean;
+  notes?: string | null;
+  termsAndConditions?: string | null;
+  items?: CreateChallanItemPayload[];
+}
+
+export interface RecordChallanDeliveryItemPayload {
+  challanItemId: string;
+  quantity: string;
+}
+
+export interface RecordChallanDeliveryPayload {
+  items: RecordChallanDeliveryItemPayload[];
+  notes?: string | null;
+  dispatchedAt?: string | null;
+  idempotencyKey?: string | null;
+}
+
+export interface CancelChallanPayload {
+  reason: string;
+}
+
+export async function createChallan(
+  payload: CreateChallanPayload,
+): Promise<DeliveryChallanDetailRecord> {
+  return requestJson<DeliveryChallanDetailRecord>(
+    '/api/sales/challans',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}
+
+export async function listChallans(
+  params: ListChallansParams = {},
+): Promise<ListChallansResponse> {
+  const query = new URLSearchParams();
+  if (params.search?.trim()) query.set('search', params.search.trim());
+  if (params.status) query.set('status', params.status);
+  if (params.reason) query.set('reason', params.reason);
+  if (params.customerId) query.set('customerId', params.customerId);
+  if (params.branchId) query.set('branchId', params.branchId);
+  if (params.quotationId) query.set('quotationId', params.quotationId);
+  if (params.salesInvoiceId) query.set('salesInvoiceId', params.salesInvoiceId);
+  if (params.fromDate) query.set('fromDate', params.fromDate);
+  if (params.toDate) query.set('toDate', params.toDate);
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return requestJson<ListChallansResponse>(
+    `/api/sales/challans${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function getChallan(
+  id: string,
+): Promise<DeliveryChallanDetailRecord> {
+  return requestJson<DeliveryChallanDetailRecord>(
+    `/api/sales/challans/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true,
+  );
+}
+
+export async function recordChallanDelivery(
+  id: string,
+  payload: RecordChallanDeliveryPayload,
+  idempotencyKey?: string,
+): Promise<DeliveryChallanDetailRecord> {
+  const resolvedKey = idempotencyKey || payload.idempotencyKey || undefined;
+  const headers: Record<string, string> = {};
+  if (resolvedKey) {
+    headers['Idempotency-Key'] = resolvedKey;
+  }
+  return requestJson<DeliveryChallanDetailRecord>(
+    `/api/sales/challans/${encodeURIComponent(id)}/deliver`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ...payload,
+        idempotencyKey: resolvedKey ?? null,
+      }),
+    },
+    true,
+  );
+}
+
+export async function cancelChallan(
+  id: string,
+  payload: CancelChallanPayload,
+): Promise<DeliveryChallanDetailRecord> {
+  return requestJson<DeliveryChallanDetailRecord>(
+    `/api/sales/challans/${encodeURIComponent(id)}/cancel`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
+}

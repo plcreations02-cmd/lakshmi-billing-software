@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Eye,
+  FileSpreadsheet,
   IndianRupee,
   Loader2,
   LogIn,
@@ -346,6 +347,13 @@ export function SalesHistoryWorkspace() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/sales/documents"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition-colors hover:border-[#F97316] hover:text-[#F97316]"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Quotes &amp; Challans</span>
+              </Link>
               <Link
                 href="/sales/returns"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition-colors hover:border-[#F97316] hover:text-[#F97316]"

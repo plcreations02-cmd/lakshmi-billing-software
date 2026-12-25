@@ -58,6 +58,13 @@ model Business {
   journalEntryLines  JournalEntryLine[]
   gstSetting         GstSetting?
   gstFilingRecords   GstFilingRecord[]
+  quotations         Quotation[]
+  quotationItems     QuotationItem[]
+  proformaInvoices   ProformaInvoice[]
+  proformaItems      ProformaInvoiceItem[]
+  deliveryChallans   DeliveryChallan[]
+  deliveryChallanItems DeliveryChallanItem[]
+  deliveryChallanDispatches DeliveryChallanDispatch[]
 }
 
 model Branch {
@@ -85,6 +92,9 @@ model Branch {
   loyaltyTransactions LoyaltyTransaction[]
   journalEntries    JournalEntry[]
   gstFilingRecords  GstFilingRecord[]
+  quotations        Quotation[]
+  proformaInvoices  ProformaInvoice[]
+  deliveryChallans  DeliveryChallan[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -109,6 +119,8 @@ model Warehouse {
   salesReturns      SalesReturn[]
   inventoryMovements InventoryMovement[]
   purchaseReturns   PurchaseReturn[]
+  quotations        Quotation[]
+  deliveryChallans  DeliveryChallan[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -172,6 +184,11 @@ model User {
   reviewedGstFilings       GstFilingRecord[] @relation("GstFilingReviewedBy")
   filedGstFilings          GstFilingRecord[] @relation("GstFilingFiledBy")
   reopenedGstFilings       GstFilingRecord[] @relation("GstFilingReopenedBy")
+  createdQuotations        Quotation[]       @relation("QuotationCreatedBy")
+  convertedQuotations      Quotation[]       @relation("QuotationConvertedBy")
+  createdProformaInvoices  ProformaInvoice[] @relation("ProformaCreatedBy")
+  createdDeliveryChallans  DeliveryChallan[] @relation("ChallanCreatedBy")
+  dispatchedChallans       DeliveryChallanDispatch[] @relation("ChallanDispatchedBy")
 
   @@index([businessId])
   @@index([roleId])
@@ -318,6 +335,9 @@ model Party {
   customerProductPrices CustomerProductPrice[]
   discountRules       DiscountRule[]
   loyaltyTransactions LoyaltyTransaction[]
+  quotations          Quotation[]
+  proformaInvoices    ProformaInvoice[]
+  deliveryChallans    DeliveryChallan[]
 
   @@index([businessId])
   @@index([branchId])
@@ -356,6 +376,9 @@ model Product {
   tierProductPrices  TierProductPrice[]
   customerProductPrices CustomerProductPrice[]
   discountRules      DiscountRule[]
+  quotationItems     QuotationItem[]
+  proformaItems      ProformaInvoiceItem[]
+  deliveryChallanItems DeliveryChallanItem[]
 
   @@unique([businessId, sku])
   @@index([businessId])
@@ -431,6 +454,8 @@ model SalesInvoice {
   salesReturns        SalesReturn[]
   paymentReminders    PaymentReminder[]
   loyaltyTransactions LoyaltyTransaction[]
+  sourceQuotation     Quotation?        @relation("QuotationConvertedInvoice")
+  deliveryChallans    DeliveryChallan[]
 
   @@unique([businessId, invoiceNumber])
   @@index([businessId, issuedAt])
@@ -1377,4 +1402,255 @@ model GstFilingRecord {
   @@index([businessId, financialYear])
   @@index([businessId, status])
   @@index([branchId])
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CONVERTED
+  CANCELLED
+}
+
+enum ProformaStatus {
+  DRAFT
+  ISSUED
+  CANCELLED
+}
+
+enum DeliveryChallanStatus {
+  PENDING
+  PARTIALLY_DELIVERED
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryChallanReason {
+  SALES_DELIVERY
+  SUPPLY_ON_APPROVAL
+  JOB_WORK
+  STOCK_TRANSFER
+  DEMO_SAMPLE
+  OTHER
+}
+
+model Quotation {
+  id                 String          @id @default(cuid())
+  businessId         String
+  business           Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId           String
+  branch             Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  warehouseId        String?
+  warehouse          Warehouse?      @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  customerId         String
+  customer           Party           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quotationNumber    String
+  status             QuotationStatus @default(DRAFT)
+  issuedAt           DateTime        @default(now())
+  validUntil         DateTime?
+  gstType            String          @default("INTRA_STATE")
+  subtotal           Decimal         @db.Decimal(14, 2)
+  itemDiscountTotal  Decimal         @default(0) @db.Decimal(14, 2)
+  invoiceDiscount    Decimal         @default(0) @db.Decimal(14, 2)
+  discountAmount     Decimal         @default(0) @db.Decimal(14, 2)
+  taxableAmount      Decimal         @default(0) @db.Decimal(14, 2)
+  cgstAmount         Decimal         @default(0) @db.Decimal(14, 2)
+  sgstAmount         Decimal         @default(0) @db.Decimal(14, 2)
+  igstAmount         Decimal         @default(0) @db.Decimal(14, 2)
+  taxAmount          Decimal         @default(0) @db.Decimal(14, 2)
+  roundOff           Decimal         @default(0) @db.Decimal(14, 2)
+  totalAmount        Decimal         @db.Decimal(14, 2)
+  notes              String?
+  termsAndConditions String?
+  statusHistory      Json?
+  convertedInvoiceId String?         @unique
+  convertedInvoice   SalesInvoice?   @relation("QuotationConvertedInvoice", fields: [convertedInvoiceId], references: [id], onDelete: SetNull)
+  convertedAt        DateTime?
+  convertedByUserId  String?
+  convertedByUser    User?           @relation("QuotationConvertedBy", fields: [convertedByUserId], references: [id], onDelete: SetNull)
+  createdByUserId    String?
+  createdByUser      User?           @relation("QuotationCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  items            QuotationItem[]
+  proformaInvoices ProformaInvoice[]
+  deliveryChallans DeliveryChallan[]
+
+  @@unique([businessId, quotationNumber])
+  @@index([businessId, issuedAt])
+  @@index([businessId, status])
+  @@index([branchId])
+  @@index([customerId])
+}
+
+model QuotationItem {
+  id             String    @id @default(cuid())
+  businessId     String
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  quotationId    String
+  quotation      Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  description    String?
+  quantity       Decimal   @db.Decimal(14, 3)
+  unitPrice      Decimal   @db.Decimal(14, 2)
+  discountAmount Decimal   @default(0) @db.Decimal(14, 2)
+  taxRate        Decimal   @default(0) @db.Decimal(5, 2)
+  taxAmount      Decimal   @default(0) @db.Decimal(14, 2)
+  lineTotal      Decimal   @db.Decimal(14, 2)
+
+  @@index([businessId])
+  @@index([quotationId])
+  @@index([productId])
+}
+
+model ProformaInvoice {
+  id                 String         @id @default(cuid())
+  businessId         String
+  business           Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId           String
+  branch             Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId         String
+  customer           Party          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quotationId        String?
+  quotation          Quotation?     @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  proformaNumber     String
+  status             ProformaStatus @default(ISSUED)
+  issuedAt           DateTime       @default(now())
+  validUntil         DateTime?
+  gstType            String         @default("INTRA_STATE")
+  subtotal           Decimal        @db.Decimal(14, 2)
+  itemDiscountTotal  Decimal        @default(0) @db.Decimal(14, 2)
+  invoiceDiscount    Decimal        @default(0) @db.Decimal(14, 2)
+  discountAmount     Decimal        @default(0) @db.Decimal(14, 2)
+  taxableAmount      Decimal        @default(0) @db.Decimal(14, 2)
+  cgstAmount         Decimal        @default(0) @db.Decimal(14, 2)
+  sgstAmount         Decimal        @default(0) @db.Decimal(14, 2)
+  igstAmount         Decimal        @default(0) @db.Decimal(14, 2)
+  taxAmount          Decimal        @default(0) @db.Decimal(14, 2)
+  roundOff           Decimal        @default(0) @db.Decimal(14, 2)
+  totalAmount        Decimal        @db.Decimal(14, 2)
+  notes              String?
+  termsAndConditions String?
+  createdByUserId    String?
+  createdByUser      User?          @relation("ProformaCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  items ProformaInvoiceItem[]
+
+  @@unique([businessId, proformaNumber])
+  @@index([businessId, issuedAt])
+  @@index([businessId, status])
+  @@index([branchId])
+  @@index([customerId])
+  @@index([quotationId])
+}
+
+model ProformaInvoiceItem {
+  id             String          @id @default(cuid())
+  businessId     String
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  proformaId     String
+  proforma       ProformaInvoice @relation(fields: [proformaId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  description    String?
+  quantity       Decimal         @db.Decimal(14, 3)
+  unitPrice      Decimal         @db.Decimal(14, 2)
+  discountAmount Decimal         @default(0) @db.Decimal(14, 2)
+  taxRate        Decimal         @default(0) @db.Decimal(5, 2)
+  taxAmount      Decimal         @default(0) @db.Decimal(14, 2)
+  lineTotal      Decimal         @db.Decimal(14, 2)
+
+  @@index([businessId])
+  @@index([proformaId])
+  @@index([productId])
+}
+
+model DeliveryChallan {
+  id                 String                @id @default(cuid())
+  businessId         String
+  business           Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId           String
+  branch             Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  warehouseId        String?
+  warehouse          Warehouse?            @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  customerId         String
+  customer           Party                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quotationId        String?
+  quotation          Quotation?            @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  salesInvoiceId     String?
+  salesInvoice       SalesInvoice?         @relation(fields: [salesInvoiceId], references: [id], onDelete: SetNull)
+  challanNumber      String
+  status             DeliveryChallanStatus @default(PENDING)
+  reason             DeliveryChallanReason @default(SALES_DELIVERY)
+  challanDate        DateTime              @default(now())
+  deliveryAddress    String?
+  transportMode      String?
+  vehicleNumber      String?
+  transporterName    String?
+  lrNumber           String?
+  affectInventory    Boolean               @default(false)
+  notes              String?
+  termsAndConditions String?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  createdByUserId    String?
+  createdByUser      User?                 @relation("ChallanCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  items      DeliveryChallanItem[]
+  dispatches DeliveryChallanDispatch[]
+
+  @@unique([businessId, challanNumber])
+  @@index([businessId, challanDate])
+  @@index([businessId, status])
+  @@index([branchId])
+  @@index([customerId])
+  @@index([quotationId])
+  @@index([salesInvoiceId])
+}
+
+model DeliveryChallanItem {
+  id                String          @id @default(cuid())
+  businessId        String
+  business          Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  challanId         String
+  challan           DeliveryChallan @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  description       String?
+  orderedQuantity   Decimal         @db.Decimal(14, 3)
+  deliveredQuantity Decimal         @default(0) @db.Decimal(14, 3)
+  unitPrice         Decimal         @default(0) @db.Decimal(14, 2)
+  taxRate           Decimal         @default(0) @db.Decimal(5, 2)
+  lineTotal         Decimal         @default(0) @db.Decimal(14, 2)
+
+  @@index([businessId])
+  @@index([challanId])
+  @@index([productId])
+}
+
+model DeliveryChallanDispatch {
+  id                 String          @id @default(cuid())
+  businessId         String
+  business           Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  challanId          String
+  challan            DeliveryChallan @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  idempotencyKey     String?
+  dispatchedAt       DateTime        @default(now())
+  itemsSnapshot      Json
+  notes              String?
+  dispatchedByUserId String?
+  dispatchedByUser   User?           @relation("ChallanDispatchedBy", fields: [dispatchedByUserId], references: [id], onDelete: SetNull)
+  createdAt          DateTime        @default(now())
+
+  @@unique([challanId, idempotencyKey])
+  @@index([businessId])
+  @@index([challanId, dispatchedAt])
 }
